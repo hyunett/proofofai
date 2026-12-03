@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>구술 결과 · Proof of AI</title><link rel="stylesheet" href="/css/styles.css"></head>
+<body>
+<main class="page wide">
+  <header class="head"><p class="kicker">소크라테스트</p><h1 class="page-title">구술 결과</h1>
+    <div class="row mt-24" style="gap:8px;flex-wrap:wrap">
+      <select class="select" id="fTask" aria-label="과제" style="width:auto;min-width:240px"><option value="">모든 과제</option></select>
+      <select class="select" id="fClass" aria-label="반" style="width:auto;min-width:160px"><option value="">모든 반</option></select>
+    </div>
+  </header>
+  <div class="figures" id="figs"></div>
+  <section class="section mt-24">
+    <div style="overflow-x:auto"><table class="table" id="tbl"><thead><tr>
+      <th>학번</th><th>이름</th><th>과제</th><th class="r">점수</th><th>이해 수준</th><th class="r">막힌 질문</th><th class="r">붙여넣기 시도</th><th>영상</th><th>날짜</th></tr></thead><tbody></tbody></table></div>
+  </section>
+</main>
+<script src="/js/app.js"></script>
+<script>
+(async () => {
+  await guard(['teacher'], 'oral-results');
+  const qs = new URLSearchParams(location.search);
+  const [{ tasks }, { classes }] = await Promise.all([API('/api/oral/tasks'), API('/api/teacher/classes')]);
+  $('#fTask').innerHTML += tasks.map((t) => `<option value="${t.id}">${esc(t.title)}</option>`).join('');
+  $('#fClass').innerHTML += classes.map((c) => `<option value="${c.grade}-${c.class_no}">${c.grade}학년 ${c.class_no}반</option>`).join('');
+  $('#fTask').value = qs.get('task_id') || '';
+  async function load() {
+    const p = new URLSearchParams();
+    if ($('#fTask').value) p.set('task_id', $('#fTask').value);
+    if ($('#fClass').value) { const [g, c] = $('#fClass').value.split('-'); p.set('grade', g); p.set('class', c); }
+    const { sessions } = await API(`/api/teacher/oral/sessions?${p}`);
+    const done = sessions.filter((s) => s.status === 'done');
+    const avg = done.length ? Math.round(done.reduce((a, s) => a + s.pct, 0) / done.length) : null;
+    const weak = done.filter((s) => ['부분 이해', '이해 부족'].includes(s.understanding)).length;
+    const paste = sessions.filter((s) => s.paste > 0).length;
+    $('#figs').innerHTML = `<div class="figure lead"><span class="label">평균 점수</span><span class="value num">${avg ?? '–'}<small>%</small></span></div>
+      <div class="figure"><span class="label">끝낸 학생</span><span class="value num">${done.length}<small>명</small></span><span class="desc">진행 중 ${sessions.length - done.length}명</span></div>
+      <div class="figure"><span class="label">이해가 부족한 학생</span><span class="value num">${weak}<small>명</small></span><span class="desc">부분 이해 · 이해 부족</span></div>
+      <div class="figure"><span class="label">붙여넣기를 시도한 학생</span><span class="value num">${paste}<small>명</small></span></div>`;
+    $('#tbl tbody').innerHTML = sessions.length ? sessions.map((s) => `<tr data-id="${s.id}" tabindex="0" ${s.status !== 'done' ? 'class="dim"' : ''}>
+      <td class="num">${esc(s.student_no)}</td><td><b>${esc(s.name)}</b></td><td>${esc(s.task_title)}</td>
+      <td class="r num">${s.pct != null ? `${s.pct}%` : '–'}</td>
+      <td>${s.status !== 'done' ? '진행 중' : ['부분 이해', '이해 부족'].includes(s.understanding) ? `<span class="dep high">${esc(s.understanding)}</span>` : esc(s.understanding || '')}</td>
+      <td class="r num">${s.stuck}</td><td class="r num">${s.paste ? `<span class="down">${s.paste}</span>` : 0}</td>
+      <td>${s.has_video ? '있음' : '<span class="flat">–</span>'}</td><td class="num">${fmtDate(s.created_at)}</td></tr>`).join('')
+      : '<tr><td colspan="9" class="empty">아직 구술평가 기록이 없어요.</td></tr>';
+  }
+  $('#tbl').addEventListener('click', (e) => { const tr = e.target.closest('tr[data-id]'); if (tr) location.href = `/socratest/result?id=${tr.dataset.id}`; });
+  $('#tbl').addEventListener('keydown', (e) => { const tr = e.target.closest('tr[data-id]'); if (tr && e.key === 'Enter') location.href = `/socratest/result?id=${tr.dataset.id}`; });
+  $('#fTask').addEventListener('change', load); $('#fClass').addEventListener('change', load);
+  await load();
+  ctaBar({ label: '과제·루브릭 관리', href: '/socratest/tasks', wide: true });
+})();
+</script>
+</body></html>

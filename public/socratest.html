@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>소크라테스트 · Proof of AI</title><link rel="stylesheet" href="/css/styles.css"></head>
+<body>
+<main class="page">
+  <header class="head">
+    <p class="kicker">소크라테스트</p>
+    <h1 class="page-title">내 보고서, 내 말로 설명해 볼까요?</h1>
+  </header>
+  <div class="sage-intro" id="intro">
+    <div><p><b>현자AI 선생님</b>이 보고서를 먼저 읽고, 한 번에 하나씩 질문해요.
+      답에 따라 “왜 그렇게 생각했어요?” 하고 꼬리를 물어요. AI 없이 <mark>내가 이해한 만큼</mark> 말하면 돼요.</p></div>
+  </div>
+
+  <section class="section hidden" id="resumeSec" aria-labelledby="s0">
+    <div class="section-head"><h2 class="title" id="s0">하던 구술평가가 있어요</h2></div>
+    <ul class="list" id="resume"></ul>
+  </section>
+
+  <form id="form" novalidate>
+    <section class="section" aria-labelledby="s1">
+      <div class="section-head"><span class="section-no">01</span><h2 class="title" id="s1">어떤 과제인가요?</h2></div>
+      <div class="choices" id="tasks" role="radiogroup" aria-label="과제"></div>
+    </section>
+
+    <section class="section" aria-labelledby="s2">
+      <div class="section-head"><span class="section-no">02</span><h2 class="title" id="s2">탐구 보고서를 올려 주세요</h2></div>
+      <div class="tabs" role="tablist">
+        <button type="button" role="tab" aria-selected="true" data-tab="text">줄글 붙여넣기</button>
+        <button type="button" role="tab" aria-selected="false" data-tab="file">포스터·PDF 올리기</button>
+      </div>
+      <div id="tabText">
+        <textarea class="textarea tall" id="report" placeholder="보고서 본문을 처음부터 끝까지 붙여 넣어 주세요. 제목, 탐구 동기, 방법, 결과, 결론이 다 있으면 좋아요."></textarea>
+        <p class="hint num" id="count">0자</p>
+      </div>
+      <div id="tabFile" class="hidden">
+        <label class="drop" id="drop" for="file"><strong>포스터 이미지나 PDF를 끌어다 놓으세요</strong>
+          <span class="hint">PNG · JPG · WEBP · PDF, 15MB까지</span><span id="fileName" class="hint"></span></label>
+        <input type="file" id="file" class="sr-only" accept="image/png,image/jpeg,image/webp,application/pdf">
+      </div>
+    </section>
+
+    <section class="section" aria-labelledby="s3">
+      <div class="section-head"><span class="section-no">03</span><h2 class="title" id="s3">시작 전에 확인해요</h2></div>
+      <div class="consent">
+        <label class="check"><input type="checkbox" id="c1"> 답하는 동안 카메라가 켜지고 영상이 녹화돼요. 영상은 선생님만 볼 수 있어요.</label>
+        <label class="check"><input type="checkbox" id="c2"> 시선이 화면에 있는지 살펴서 어느 질문에서 막혔는지 찾아요. 얼굴 영상은 외부로 보내지 않고, 내 컴퓨터에서만 분석해요.</label>
+        <label class="check"><input type="checkbox" id="c3"> 대화방에서는 복사·붙여넣기를 쓸 수 없어요. 직접 말하거나 타자로 답해요.</label>
+        <p class="hint" id="screenNote"></p>
+      </div>
+    </section>
+    <div class="alert" id="err" role="alert"></div>
+  </form>
+</main>
+<script src="/js/app.js"></script>
+<script>
+(async () => {
+  await guard(['student'], 'socratest');
+  $('#intro').insertAdjacentHTML('afterbegin', sageAvatar(88));
+  const [{ tasks }, { sessions }] = await Promise.all([API('/api/oral/tasks'), API('/api/oral/my')]);
+
+  const going = sessions.filter((s) => s.status !== 'done');
+  if (going.length) {
+    $('#resumeSec').classList.remove('hidden');
+    $('#resume').innerHTML = going.map((s) => `<li><a href="/socratest/room?id=${s.id}"><span class="item-main"><span class="item-title">${esc(s.task_title)}</span>
+      <span class="item-sub">${fmtDate(s.created_at)} 시작</span></span><span class="item-end">이어서 하기 →</span></a></li>`).join('');
+  }
+
+  if (!tasks.length) {
+    $('#tasks').innerHTML = '<p class="empty">아직 열린 구술평가 과제가 없어요. 선생님이 과제를 열면 여기에 보여요.</p>';
+  } else {
+    $('#tasks').innerHTML = tasks.map((t, i) => `<label class="choice"><input type="radio" name="task" value="${t.id}" ${i === 0 ? 'checked' : ''}>
+      <span class="choice-top"><span class="choice-dot"></span><span class="choice-name">${esc(t.title)}</span></span>
+      <p class="choice-desc">${esc(t.domain)} · 질문 ${t.question_count}개 안팎${t.require_screen ? ' · 화면도 녹화' : ''}</p>
+      <div class="choice-body">${t.description ? `<p class="hint">${esc(t.description)}</p>` : ''}
+        <div class="rubric-preview">${t.rubric.map((c) => `<span>· ${esc(c.title)} <span class="num">${c.max}점</span></span>`).join('')}</div></div></label>`).join('');
+  }
+  const current = () => tasks.find((t) => String(t.id) === $('input[name=task]:checked')?.value);
+  const updateNote = () => { const t = current(); $('#screenNote').textContent = t?.require_screen ? '이 과제는 화면 녹화도 함께해요. 시작할 때 공유할 화면을 골라 주세요.' : ''; };
+  $('#tasks').addEventListener('change', updateNote); updateNote();
+
+  let tab = 'text', file = null;
+  $$('.tabs button').forEach((b) => b.addEventListener('click', () => {
+    tab = b.dataset.tab;
+    $$('.tabs button').forEach((x) => x.setAttribute('aria-selected', String(x === b)));
+    $('#tabText').classList.toggle('hidden', tab !== 'text'); $('#tabFile').classList.toggle('hidden', tab !== 'file');
+  }));
+  $('#report').addEventListener('input', () => { $('#count').textContent = `${$('#report').value.length.toLocaleString()}자`; });
+  const pick = (f) => { if (!f) return; file = f; $('#fileName').textContent = `${f.name} · ${(f.size / 1e6).toFixed(1)}MB`; };
+  $('#file').addEventListener('change', (e) => pick(e.target.files[0]));
+  const drop = $('#drop');
+  drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('over'); });
+  drop.addEventListener('dragleave', () => drop.classList.remove('over'));
+  drop.addEventListener('drop', (e) => { e.preventDefault(); drop.classList.remove('over'); pick(e.dataTransfer.files[0]); });
+
+  const b64 = (f) => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1]); r.onerror = no; r.readAsDataURL(f); });
+
+  ctaBar({ label: '현자AI와 시작하기', onClick: async () => {
+    const t = current();
+    if (!t) return showAlert($('#err'), '과제를 골라 주세요.');
+    if (!['c1', 'c2', 'c3'].every((id) => $(`#${id}`).checked)) return showAlert($('#err'), '시작 전 확인 세 가지에 모두 체크해 주세요.');
+    const body = { task_id: t.id };
+    if (tab === 'file') {
+      if (!file) return showAlert($('#err'), '포스터 파일을 골라 주세요.');
+      if (file.size > 15e6) return showAlert($('#err'), '파일이 너무 커요. 15MB 이하로 올려 주세요.');
+      Object.assign(body, { file: await b64(file), filename: file.name, mime: file.type });
+    } else body.report_text = $('#report').value;
+    $('#cta').disabled = true;
+    try {
+      const { id } = await API('/api/oral/sessions', { method: 'POST', body });
+      location.href = `/socratest/room?id=${id}`;
+    } catch (e) { showAlert($('#err'), e.message); $('#cta').disabled = false; }
+  } });
+})();
+</script>
+</body></html>

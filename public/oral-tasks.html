@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>과제·루브릭 · Proof of AI</title><link rel="stylesheet" href="/css/styles.css"></head>
+<body>
+<main class="page wide">
+  <header class="head"><p class="kicker">소크라테스트</p><h1 class="page-title">구술평가 과제와 루브릭</h1>
+    <p class="lede">현자AI는 여기 적은 기준과 <mark>꼭 이해해야 할 개념</mark>을 보고 꼬리질문을 만들어요.</p></header>
+
+  <section class="section" aria-labelledby="s1">
+    <div class="section-head"><span class="section-no">01</span><h2 class="title" id="s1">만든 과제</h2></div>
+    <div style="overflow-x:auto"><table class="table" id="tbl"><thead><tr><th>과제</th><th>분야</th><th>대상</th><th class="r">질문</th><th class="r">끝낸 학생</th><th>상태</th><th></th></tr></thead><tbody></tbody></table></div>
+  </section>
+
+  <section class="section" aria-labelledby="s2" id="editor">
+    <div class="section-head"><span class="section-no">02</span><h2 class="title" id="s2">새 과제 만들기</h2>
+      <span class="section-aside" id="tplLinks">예시 불러오기: <button class="linkbtn" data-tpl="ai" type="button">AI 탐구</button> · <button class="linkbtn" data-tpl="prog" type="button">프로그래밍</button></span></div>
+    <div class="grid-2">
+      <div class="field"><label for="tTitle">과제 이름</label><input class="input" id="tTitle" maxlength="100" placeholder="머신러닝 분류 모델 탐구 보고서"></div>
+      <div class="field"><label for="tDomain">분야</label><select class="select" id="tDomain"><option>AI</option><option>SW</option><option>프로그래밍</option><option>기타</option></select></div>
+    </div>
+    <div class="field"><label for="tDesc">학생에게 보여 줄 설명 <span class="hint">선택</span></label>
+      <textarea class="textarea" id="tDesc" maxlength="2000" placeholder="2학기 정보 탐구 보고서(포스터 또는 줄글)를 올리고 현자AI와 10분 정도 이야기해요."></textarea></div>
+    <div class="grid-2 grid-3">
+      <div class="field"><label for="tTarget">대상</label><select class="select" id="tTarget"><option value="">모든 학생</option></select></div>
+      <div class="field"><label for="tCount">질문 수</label><input class="input num" id="tCount" type="number" min="3" max="12" value="6"></div>
+      <div class="field"><span class="field-label">녹화</span><label class="check" style="min-height:50px"><input type="checkbox" id="tScreen"> 화면도 함께 녹화</label></div>
+    </div>
+
+    <div class="group-title mt-24">루브릭 <span class="hint" id="sum"></span></div>
+    <div id="rubric"></div>
+    <button class="btn btn-outline btn-sm mt-12" id="addCrit" type="button">기준 추가</button>
+    <div class="alert" id="err" role="alert"></div>
+  </section>
+</main>
+<script src="/js/app.js"></script>
+<script>
+(async () => {
+  await guard(['teacher'], 'oral-tasks');
+  const TEMPLATES = {
+    ai: { title: '머신러닝 분류 모델 탐구 보고서', domain: 'AI', rubric: [
+      { title: '핵심 개념 이해', max: 30, desc: '사용한 모델이 어떻게 학습하고 예측하는지 자기 말로 설명한다.', concepts: '지도학습, 학습 데이터와 테스트 데이터, 과적합, 손실 함수' },
+      { title: '데이터와 방법의 타당성', max: 25, desc: '데이터를 어떻게 모으고 전처리했는지, 왜 그 방법을 골랐는지 근거를 댄다.', concepts: '데이터 편향, 전처리, 특성 선택' },
+      { title: '결과 해석과 검증', max: 25, desc: '정확도 같은 지표의 의미와 한계를 알고, 결과가 맞는지 확인한 과정을 설명한다.', concepts: '정확도, 정밀도와 재현율, 혼동 행렬, 교차 검증' },
+      { title: '한계와 윤리', max: 20, desc: '모델의 한계와 사회적 영향을 스스로 짚는다.', concepts: '알고리즘 편향, 개인정보, 설명 가능성' } ] },
+    prog: { title: '알고리즘 구현 프로젝트 보고서', domain: '프로그래밍', rubric: [
+      { title: '코드 동작 설명', max: 30, desc: '핵심 코드가 한 줄씩 무엇을 하는지, 입력이 어떻게 출력으로 바뀌는지 따라가며 설명한다.', concepts: '변수와 자료형, 반복문, 조건문, 함수' },
+      { title: '알고리즘 선택의 근거', max: 25, desc: '왜 이 알고리즘과 자료구조를 골랐는지 다른 방법과 비교해 설명한다.', concepts: '시간 복잡도, 리스트와 딕셔너리, 정렬, 탐색' },
+      { title: '테스트와 디버깅', max: 25, desc: '어떤 입력으로 확인했고, 오류를 어떻게 찾고 고쳤는지 말한다.', concepts: '경계값, 예외 처리, 테스트 케이스' },
+      { title: '확장과 개선', max: 20, desc: '조건이 바뀌면 코드를 어떻게 고칠지 스스로 제안한다.', concepts: '모듈화, 재사용, 효율 개선' } ] },
+  };
+
+  let editing = null, tasks = [];
+  const { classes } = await API('/api/teacher/classes');
+  $('#tTarget').innerHTML += classes.map((c) => `<option value="${c.grade}-${c.class_no}">${c.grade}학년 ${c.class_no}반</option>`).join('')
+    + [...new Set(classes.map((c) => c.grade))].map((g) => `<option value="${g}-">${g}학년 전체</option>`).join('');
+
+  const target = (t) => !t.grade ? '모든 학생' : t.class_no ? `${t.grade}학년 ${t.class_no}반` : `${t.grade}학년 전체`;
+  async function loadTasks() {
+    ({ tasks } = await API('/api/oral/tasks'));
+    $('#tbl tbody').innerHTML = tasks.length ? tasks.map((t) => `<tr ${t.active ? '' : 'class="dim"'}>
+      <td><b>${esc(t.title)}</b><div class="hint">${t.rubric.map((c) => esc(c.title)).join(' · ')}</div></td><td>${esc(t.domain)}</td><td>${target(t)}</td>
+      <td class="r num">${t.question_count}</td><td class="r num"><a href="/socratest/results?task_id=${t.id}">${t.done_count}명</a></td>
+      <td>${t.active ? '열림' : '<span class="flat">닫힘</span>'}</td>
+      <td class="r" style="white-space:nowrap"><button class="linkbtn" data-edit="${t.id}" type="button">고치기</button> · <button class="linkbtn" data-toggle="${t.id}" type="button">${t.active ? '닫기' : '열기'}</button></td></tr>`).join('')
+      : '<tr><td colspan="7" class="empty">아직 과제가 없어요. 아래에서 첫 과제를 만들어 보세요.</td></tr>';
+  }
+
+  function critRow(c = {}, i) {
+    return `<div class="rub-row"><div class="top"><span class="no num">${String(i + 1).padStart(2, '0')}</span>
+      <input class="input" data-f="title" placeholder="기준 이름" value="${esc(c.title || '')}" aria-label="기준 이름">
+      <input class="input num" data-f="max" type="number" min="1" max="100" value="${c.max ?? 25}" aria-label="배점">
+      <button class="x" type="button" data-del aria-label="기준 지우기">×</button></div>
+      <div class="sub"><textarea class="textarea" data-f="desc" style="min-height:64px" placeholder="이 기준에서 무엇을 보면 되는지 적어 주세요." aria-label="기준 설명">${esc(c.desc || '')}</textarea>
+      <input class="input" data-f="concepts" placeholder="꼭 이해해야 할 개념 (쉼표로 구분)" value="${esc(Array.isArray(c.concepts) ? c.concepts.join(', ') : c.concepts || '')}" aria-label="핵심 개념"></div></div>`;
+  }
+  const readRubric = () => $$('.rub-row').map((r) => Object.fromEntries($$('[data-f]', r).map((el) => [el.dataset.f, el.value])));
+  function renderRubric(list) { $('#rubric').innerHTML = list.map(critRow).join(''); updateSum(); }
+  function updateSum() { const s = readRubric().reduce((a, c) => a + (Number(c.max) || 0), 0); $('#sum').textContent = `· 합계 ${s}점`; }
+  $('#rubric').addEventListener('input', updateSum);
+  $('#rubric').addEventListener('click', (e) => { if (e.target.closest('[data-del]')) { const l = readRubric(); l.splice($$('.rub-row').indexOf(e.target.closest('.rub-row')), 1); renderRubric(l); } });
+  $('#addCrit').addEventListener('click', () => renderRubric([...readRubric(), {}]));
+
+  function fill(t) {
+    $('#tTitle').value = t.title || ''; $('#tDomain').value = t.domain || 'AI'; $('#tDesc').value = t.description || '';
+    $('#tTarget').value = t.grade ? `${t.grade}-${t.class_no || ''}` : ''; $('#tCount').value = t.question_count || 6; $('#tScreen').checked = Boolean(t.require_screen);
+    renderRubric(t.rubric || [{}, {}]);
+  }
+  $$('[data-tpl]').forEach((b) => b.addEventListener('click', () => fill(TEMPLATES[b.dataset.tpl])));
+
+  function setMode(t) {
+    editing = t?.id || null;
+    $('#s2').textContent = editing ? `‘${t.title}’ 고치기` : '새 과제 만들기';
+    fill(t || { rubric: TEMPLATES.ai.rubric.map((c) => ({ ...c })) , domain: 'AI' });
+    if (!t) $('#tTitle').value = '';
+    ctaBar({ label: editing ? '고친 내용 저장하기' : '과제 열기', onClick: save, wide: true, note: editing ? '<button class="linkbtn" id="cancelEdit" type="button">새 과제 만들기로</button>' : '' });
+    $('#cancelEdit')?.addEventListener('click', () => setMode(null));
+  }
+
+  $('#tbl').addEventListener('click', async (e) => {
+    const ed = e.target.closest('[data-edit]'), tg = e.target.closest('[data-toggle]');
+    if (ed) { setMode(tasks.find((t) => t.id === Number(ed.dataset.edit))); $('#editor').scrollIntoView({ behavior: 'smooth' }); }
+    if (tg) { const t = tasks.find((x) => x.id === Number(tg.dataset.toggle)); await API(`/api/oral/tasks/${t.id}`, { method: 'PUT', body: { active: !t.active } }); loadTasks(); }
+  });
+
+  async function save() {
+    const [g, c] = ($('#tTarget').value || '-').split('-');
+    const body = { title: $('#tTitle').value, domain: $('#tDomain').value, description: $('#tDesc').value, grade: g || null, class_no: c || null,
+      question_count: $('#tCount').value, require_screen: $('#tScreen').checked, rubric: readRubric() };
+    try {
+      await API(editing ? `/api/oral/tasks/${editing}` : '/api/oral/tasks', { method: editing ? 'PUT' : 'POST', body });
+      $('#err').classList.remove('show');
+      await loadTasks(); setMode(null); scrollTo({ top: 0, behavior: 'smooth' });
+    } catch (e) { showAlert($('#err'), e.message); }
+  }
+
+  await loadTasks(); setMode(null);
+})();
+</script>
+</body></html>

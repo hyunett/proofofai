@@ -1,7 +1,249 @@
 <!doctype html>
-<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Proof of AI</title></head>
-<body><script>
-fetch('/api/me',{credentials:'same-origin'}).then(r=>r.json()).then(({user})=>{
-  location.replace(!user?'/login':user.role==='teacher'?'/teacher':'/evaluate');
-}).catch(()=>location.replace('/login'));
-</script></body></html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Proof of AI</title>
+<meta name="description" content="AI를 쓰는 동안에도 생각이 켜져 있는지. 질문하고, 의심하고, 내 것으로 만든 과정을 기록하는 AI 활용 리포트.">
+<link rel="stylesheet" href="/css/styles.css">
+<style>
+  /* ───── 첫 화면: 꺼진 뇌를 깨우기 ───── */
+  .hero { position: relative; min-height: 100vh; min-height: 100svh; background: var(--cream); overflow: hidden; display: grid; grid-template-rows: auto 1fr auto; }
+  .hero-top { display: flex; align-items: center; justify-content: space-between; padding: 20px 24px; font-size: 14px; position: relative; z-index: 2; }
+  .hero-top .wordmark { font-size: 16px; }
+  .hero-top a:not(.wordmark) { text-decoration: none; color: var(--ink-2); }
+  .hero-top a:not(.wordmark):hover { text-decoration: underline; }
+
+  .figure-wrap { position: absolute; inset: 0; display: flex; justify-content: center; align-items: flex-end; pointer-events: none; }
+  .figure-wrap svg { height: min(88vh, 860px); width: auto; max-width: 112vw; overflow: visible; margin-left: 6vw; }
+  .silhouette { fill: #15120f; }
+  .contour { fill: none; stroke: #15120f; stroke-width: 1.2; opacity: .28; }
+
+  .brain { pointer-events: auto; cursor: pointer; outline: none; }
+  .brain .lobe { fill: #2a241f; stroke: #5b4636; stroke-width: 1.4; transition: fill .5s, stroke .5s; }
+  .brain .fold { fill: none; stroke: #4a3a2e; stroke-width: 2.2; stroke-linecap: round; transition: stroke .5s; }
+  .brain .halo { fill: url(#halo); opacity: .18; transition: opacity .5s; animation: flicker 4.2s ease-in-out infinite; }
+  .brain:hover .halo, .brain:focus-visible .halo { opacity: .55; }
+  .brain:hover .lobe, .brain:focus-visible .lobe { stroke: #c9783f; }
+  .brain:focus-visible .lobe { stroke-width: 3; }
+  .brain.on .lobe { fill: url(#cortex); stroke: #ffd59a; }
+  .brain.on .fold { stroke: #9c3d12; }
+  .brain.on .halo { opacity: 1; animation: none; }
+  @keyframes flicker { 0%, 100% { opacity: .12; } 45% { opacity: .26; } 50% { opacity: .08; } 55% { opacity: .22; } }
+
+  .hint { position: absolute; z-index: 2; font-size: 13px; color: var(--ink-2); display: flex; align-items: center; gap: 10px; pointer-events: none; transition: opacity .3s; }
+  .hint::before { content: ""; width: 48px; height: 1px; background: var(--ink-2); }
+
+  .hero-bottom { position: relative; z-index: 2; display: flex; align-items: flex-end; justify-content: space-between; gap: 28px; padding: 0 24px 32px; flex-wrap: wrap; pointer-events: none; }
+  .hero-bottom > * { pointer-events: auto; }
+  .hero h1 { font-size: clamp(1.4625rem, 3.38vw, 2.275rem); font-weight: 800; line-height: 1.08; letter-spacing: -0.04em; max-width: 13em; }
+  .hero h1 span { color: #8a8274; }
+  .m-br { display: none; }
+  @media (max-width: 640px) { .m-br { display: inline; } }
+  .hero-note { max-width: 260px; font-size: 13px; line-height: 1.6; color: var(--ink-2); }
+  .hero-note b { display: block; color: var(--ink); }
+  .wake { margin-top: 16px; border: 0; background: var(--ink); color: var(--white); border-radius: var(--r-lg); padding: 12px 22px; font-weight: 700; font-size: 14px; cursor: pointer; }
+  .wake:hover { background: #2a2a2a; }
+  @media (max-width: 700px) {
+    .figure-wrap { position: relative; inset: auto; align-items: flex-end; overflow: hidden; margin-bottom: 20px; }
+    .figure-wrap svg { height: 58vh; max-width: none; margin: 0 0 0 -14vw; }
+    .hero-note { display: none; }
+    .hint { left: auto !important; right: 16px; top: 230px !important; }
+    .hint::before { width: 20px; }
+  }
+
+  /* 빛이 펼쳐지는 효과 */
+  .flare { position: fixed; width: 40px; height: 40px; margin: -20px 0 0 -20px; border-radius: 50%; pointer-events: none; z-index: 60;
+    background: radial-gradient(circle, #fffaf0 0%, #ffe3b0 28%, rgba(242, 140, 70, .75) 52%, rgba(232, 100, 44, 0) 72%); transform: scale(0); }
+  .wash { position: fixed; inset: 0; background: var(--paper); z-index: 61; opacity: 0; pointer-events: none; }
+
+  /* ───── 깨어난 뒤: 본 기능 ───── */
+  .awake { display: none; }
+  body.is-awake .hero { display: none; }
+  body.is-awake .awake { display: block; }
+  .reveal { opacity: 0; transform: translateY(14px); }
+  body.is-awake .reveal { animation: rise .6s cubic-bezier(.2, .7, .2, 1) forwards; animation-delay: calc(var(--i, 0) * 90ms + 120ms); }
+  @keyframes rise { to { opacity: 1; transform: none; } }
+
+  .intro { display: grid; gap: 28px; align-items: end; }
+  @media (min-width: 900px) { .intro { grid-template-columns: 1.3fr 1fr; } }
+  .intro .display { font-size: clamp(2.25rem, 5vw, 3.25rem); }
+  .ember-dot { display: inline-block; width: .42em; height: .42em; border-radius: 50%; background: var(--ember); box-shadow: 0 0 0 .14em rgba(232, 100, 44, .18); vertical-align: .12em; margin-left: .08em; }
+
+  .features { margin-top: 56px; display: grid; gap: 48px; }
+  @media (min-width: 900px) { .features { grid-template-columns: 1fr 1fr; gap: 64px; } }
+  .feature-group h2 { font-size: 13px; font-weight: 700; color: var(--muted); padding-bottom: 12px; border-bottom: 1px solid var(--ink); }
+  .feature { display: grid; grid-template-columns: 40px 1fr auto; gap: 4px 12px; align-items: baseline; padding: 20px 0; border-bottom: 1px solid var(--stone); text-decoration: none; }
+  .feature .no { font-size: 13px; font-weight: 800; font-variant-numeric: tabular-nums; }
+  .feature strong { font-size: 22px; font-weight: 800; letter-spacing: -0.03em; }
+  .feature p { grid-column: 2 / 3; color: var(--muted); font-size: 15px; }
+  .feature .arrow { grid-row: 1 / 3; grid-column: 3; align-self: center; font-size: 20px; transition: transform .2s; }
+  .feature:hover strong { text-decoration: underline; text-underline-offset: 4px; text-decoration-thickness: 2px; }
+  .feature:hover .arrow { transform: translateX(4px); }
+
+  .criteria-line { margin-top: 56px; padding-top: 20px; border-top: 1px solid var(--stone); display: grid; gap: 16px; }
+  @media (min-width: 700px) { .criteria-line { grid-template-columns: repeat(4, 1fr); gap: 24px; } }
+  .criteria-line b { display: block; font-size: 15px; }
+  .criteria-line span { font-size: 14px; color: var(--muted); }
+</style>
+</head>
+<body>
+
+<section class="hero" id="hero" aria-label="소개">
+  <div class="hero-top">
+    <span class="wordmark">Proof of AI</span>
+    <a href="/login" id="topLogin">로그인</a>
+  </div>
+
+  <div class="figure-wrap" aria-hidden="false">
+    <svg viewBox="0 0 640 820" role="img" aria-labelledby="figTitle">
+      <title id="figTitle">옆모습 실루엣. 머릿속 뇌가 꺼져 있다.</title>
+      <defs>
+        <radialGradient id="halo" cx="50%" cy="50%" r="50%">
+          <stop offset="0" stop-color="#ffd49a" stop-opacity="1"/>
+          <stop offset=".35" stop-color="#f28c46" stop-opacity=".75"/>
+          <stop offset="1" stop-color="#e8642c" stop-opacity="0"/>
+        </radialGradient>
+        <radialGradient id="cortex" cx="62%" cy="38%" r="70%">
+          <stop offset="0" stop-color="#fff1d6"/>
+          <stop offset=".35" stop-color="#ffbf73"/>
+          <stop offset=".8" stop-color="#e8642c"/>
+          <stop offset="1" stop-color="#b8461a"/>
+        </radialGradient>
+        <clipPath id="head"><path id="headPath" d="M80 820 C100 740 160 700 240 676 C278 664 298 640 300 600 C302 560 290 520 272 492 C240 460 222 400 222 340 C222 230 296 158 388 156 C460 154 512 200 526 262 C532 290 532 300 530 312 C532 322 538 330 542 336 C540 344 536 350 538 356 C548 380 562 400 572 414 C576 424 570 430 560 430 C556 432 554 436 556 442 C560 448 562 452 558 458 C554 462 552 464 556 470 C558 476 556 482 548 486 C544 490 546 498 550 506 C552 518 544 528 528 530 C500 534 470 534 448 544 C436 560 432 590 436 620 C442 660 480 690 540 712 C600 734 630 770 640 820 Z"/></clipPath>
+      </defs>
+      <use href="#headPath" class="contour" transform="translate(-14 -10)"/>
+      <use href="#headPath" class="silhouette"/>
+      <g clip-path="url(#head)">
+        <g class="brain" id="brain" tabindex="0" role="button" aria-label="뇌를 깨우기">
+          <ellipse class="halo" cx="380" cy="272" rx="200" ry="165"/>
+          <g transform="translate(380 270) scale(.84) translate(-410 -282)">
+            <path class="lobe" d="M392 352 C396 374 398 394 402 416 L420 416 C415 394 413 372 416 350 Z"/>
+            <path class="lobe" d="M300 318 C284 274 298 226 342 206 C376 190 428 188 462 204 C500 220 522 256 516 296 C514 322 496 340 470 344 C454 356 428 360 406 354 C390 368 362 372 342 362 C318 366 300 348 300 318 Z"/>
+            <path class="lobe" d="M316 360 C316 344 336 336 358 340 C378 344 390 354 384 366 C378 378 352 382 334 376 C322 372 316 368 316 360 Z"/>
+            <path class="fold" d="M425 196 C418 222 434 238 424 260 C416 278 430 294 422 318"/>
+            <path class="fold" d="M330 324 C358 304 390 318 424 304 C448 294 468 304 492 292"/>
+            <path class="fold" d="M326 252 C338 236 354 246 360 232 C366 218 382 224 392 208"/>
+            <path class="fold" d="M344 290 C356 272 374 284 386 268 C396 254 408 262 412 244"/>
+            <path class="fold" d="M444 226 C458 216 470 232 484 222"/>
+            <path class="fold" d="M446 262 C466 250 478 270 498 258"/>
+            <path class="fold" d="M446 336 C460 324 476 334 488 322"/>
+            <path class="fold" d="M312 296 C322 286 332 298 342 288"/>
+            <path class="fold" d="M330 356 C340 352 350 360 362 354"/>
+          </g>
+        </g>
+      </g>
+    </svg>
+  </div>
+  <p class="hint" id="hint">click and awake!</p>
+
+  <div class="hero-bottom">
+    <div>
+      <h1>사고의 주도권을 잡는 연습<br><span>AI 시대의 사고기록</span></h1>
+      <button class="wake" id="wake" type="button">뇌 깨우기</button>
+    </div>
+    <p class="hero-note"><b>인지적 부재를 막는 AI 활용 리포트</b></p>
+  </div>
+</section>
+
+<div class="awake" id="awake">
+  <main class="page wide" style="padding-top:48px">
+    <div class="intro">
+      <div>
+        <p class="kicker reveal" style="--i:0">Proof of AI</p>
+        <h1 class="display reveal" style="--i:1">머리를 켜고<br>AI를 쓰는 법<span class="ember-dot" aria-hidden="true"></span></h1>
+      </div>
+      <p class="lede reveal" style="--i:2;font-size:17px">AI와 나눈 대화를 붙여 넣으면 루브릭으로 읽어요. 점수보다 중요한 건 과정이에요. 무엇을 물었는지, 무엇을 의심했는지, 무엇을 내 말로 바꿨는지 남겨요.</p>
+    </div>
+
+    <div class="features">
+      <section class="feature-group reveal" style="--i:3" aria-labelledby="fg1">
+        <h2 id="fg1">학생</h2>
+        <a class="feature" href="/evaluate"><span class="no">01</span><strong>평가 받기</strong><span class="arrow" aria-hidden="true">→</span>
+          <p>대화를 붙여 넣고 스스로 돌아보면, 기준별 점수와 선생님 메모를 받아요.</p></a>
+        <a class="feature" href="/me"><span class="no">02</span><strong>내 기록</strong><span class="arrow" aria-hidden="true">→</span>
+          <p>평가할 때마다 쌓이는 점수로, 내가 얼마나 자랐는지 봐요.</p></a>
+        <a class="feature" href="/socratest"><span class="no">03</span><strong>소크라테스트</strong><span class="arrow" aria-hidden="true">→</span>
+          <p>탐구 보고서를 올리면 현자AI가 꼬리질문을 이어 가요. AI 없이 내 말로 설명하는 1:1 구술평가예요.</p></a>
+      </section>
+      <section class="feature-group reveal" style="--i:4" aria-labelledby="fg2">
+        <h2 id="fg2">선생님</h2>
+        <a class="feature" href="/teacher"><span class="no">04</span><strong>반별 대시보드</strong><span class="arrow" aria-hidden="true">→</span>
+          <p>반 평균의 흐름과 AI 의존도가 높은 학생을 한눈에 봐요.</p></a>
+        <a class="feature" href="/students"><span class="no">05</span><strong>학생 관리</strong><span class="arrow" aria-hidden="true">→</span>
+          <p>엑셀 명단으로 한 번에 등록하고, 비밀번호를 나눠 주거나 초기화해요.</p></a>
+        <a class="feature" href="/socratest/tasks"><span class="no">06</span><strong>구술평가 루브릭</strong><span class="arrow" aria-hidden="true">→</span>
+          <p>AI·SW·프로그래밍 전문 기준과 핵심 개념을 미리 적어 두면, 현자AI가 그걸로 묻고 평가해요.</p></a>
+      </section>
+    </div>
+
+    <div class="criteria-line reveal" style="--i:5" aria-label="평가 기준">
+      <div><b>질문의 명확성</b><span>맥락과 조건을 갖춰 물었나</span></div>
+      <div><b>반복적 개선</b><span>첫 답에서 멈추지 않았나</span></div>
+      <div><b>비판적 검증</b><span>출처와 사실을 의심했나</span></div>
+      <div><b>주체적 활용</b><span>내 말로 다시 썼나</span></div>
+    </div>
+    <p class="caption mt-24 reveal" style="--i:6"><button class="linkbtn" id="replay" type="button">처음 화면 다시 보기</button></p>
+  </main>
+</div>
+
+<script src="/js/app.js"></script>
+<script>
+(async () => {
+  const { user } = await API('/api/me').catch(() => ({ user: null }));
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const brain = $('#brain');
+
+  // 로그인 상태에 맞춰 아래 버튼과 링크를 정해요.
+  const home = user ? (user.role === 'teacher' ? '/teacher' : '/evaluate') : '/login';
+  if (user) { $('#topLogin').textContent = `${user.name} ${user.role === 'teacher' ? '선생님' : ''}`.trim(); $('#topLogin').href = home; }
+
+  // 힌트를 뇌 옆에 붙여요.
+  const placeHint = () => {
+    const r = brain.getBoundingClientRect();
+    $('#hint').style.left = `${r.right + 8}px`;
+    $('#hint').style.top = `${r.top + r.height * 0.3}px`;
+  };
+  addEventListener('resize', placeHint); placeHint();
+
+  function showAwake() {
+    document.body.classList.add('is-awake');
+    renderMasthead(user, null);
+    scrollTo(0, 0);
+    ctaBar(user ? { label: user.role === 'teacher' ? '반별 대시보드로' : '평가 받으러 가기', href: home, wide: true }
+                : { label: '로그인하고 시작하기', href: '/login', wide: true });
+    try { sessionStorage.setItem('poai-awake', '1'); } catch {}
+  }
+
+  let busy = false;
+  async function wakeUp() {
+    if (busy) return; busy = true;
+    brain.classList.add('on');
+    $('#hint').style.opacity = 0;
+    if (reduce) return showAwake();
+    await new Promise((r) => setTimeout(r, 650));
+    const r = brain.getBoundingClientRect();
+    const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+    const far = Math.hypot(Math.max(cx, innerWidth - cx), Math.max(cy, innerHeight - cy));
+    const flare = Object.assign(document.createElement('div'), { className: 'flare' });
+    flare.style.left = `${cx}px`; flare.style.top = `${cy}px`;
+    const wash = Object.assign(document.createElement('div'), { className: 'wash' });
+    document.body.append(flare, wash);
+    const scale = (far * 2.4) / 40;
+    await flare.animate([{ transform: 'scale(0)', opacity: 1 }, { transform: `scale(${scale * 0.35})`, opacity: 1, offset: 0.45 }, { transform: `scale(${scale})`, opacity: 1 }],
+      { duration: 1100, easing: 'cubic-bezier(.3,.0,.2,1)', fill: 'forwards' }).finished;
+    await wash.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 260, fill: 'forwards' }).finished;
+    showAwake();
+    flare.remove();
+    await wash.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 500, easing: 'ease-out', fill: 'forwards' }).finished;
+    wash.remove();
+  }
+
+  brain.addEventListener('click', wakeUp);
+  brain.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); wakeUp(); } });
+  $('#wake').addEventListener('click', wakeUp);
+  $('#replay').addEventListener('click', () => { try { sessionStorage.removeItem('poai-awake'); } catch {} location.reload(); });
+
+  // 이번 방문에서 이미 깨웠다면 바로 기능 화면을 보여줘요.
+  let seen = false; try { seen = sessionStorage.getItem('poai-awake') === '1'; } catch {}
+  if (seen) { brain.classList.add('on'); showAwake(); }
+})();
+</script>
+</body></html>

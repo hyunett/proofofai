@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>구술평가 결과 · Proof of AI</title><link rel="stylesheet" href="/css/styles.css"></head>
+<body>
+<main class="page" id="main">
+  <header class="head" id="head"></header>
+  <p class="lede" id="summary"></p>
+
+  <section class="section" aria-labelledby="s1">
+    <div class="section-head"><span class="section-no">01</span><h2 class="title" id="s1">기준별로 보면</h2></div>
+    <div id="crit"></div>
+  </section>
+
+  <section class="section" aria-labelledby="s2">
+    <div class="section-head"><span class="section-no">02</span><h2 class="title" id="s2">어디서 막혔나요</h2></div>
+    <ol class="numbered" id="stuck"></ol>
+    <div class="group-title mt-24">질문마다 걸린 시간과 시선</div>
+    <div class="legend-inline mt-8"><span><i style="background:var(--sage);opacity:.55"></i>화면</span><span><i style="background:var(--pencil)"></i>옆으로</span>
+      <span><i style="background:#d9a441"></i>아래로</span><span><i style="background:var(--stone)"></i>얼굴 없음</span></div>
+    <div style="overflow-x:auto"><table class="table mt-12" id="perQ"><thead><tr><th>질문</th><th>무엇을 물었나</th><th class="r">생각한 시간</th><th class="r">답한 시간</th><th>시선 흐름</th><th class="r">붙여넣기</th></tr></thead><tbody></tbody></table></div>
+  </section>
+
+  <section class="section" aria-labelledby="s3">
+    <div class="section-head"><span class="section-no">03</span><h2 class="title" id="s3">더 생각해 볼 질문</h2></div>
+    <ol class="numbered" id="ext"></ol>
+  </section>
+
+  <section class="section" aria-labelledby="s4">
+    <div class="section-head"><span class="section-no">04</span><h2 class="title" id="s4">다음 탐구로 이어 가기</h2></div>
+    <ol class="numbered" id="next"></ol>
+  </section>
+
+  <section class="section hidden" id="teacherSec" aria-labelledby="s5">
+    <div class="section-head"><span class="section-no">05</span><h2 class="title" id="s5">선생님 확인용</h2></div>
+    <p class="mb" id="integrity"></p>
+    <div class="videos mt-24" id="videos"></div>
+    <p class="mt-12" id="reportLink"></p>
+  </section>
+
+  <details class="transcript"><summary>대화 전체 보기</summary><div id="talk" class="mt-12"></div></details>
+</main>
+<script src="/js/app.js"></script>
+<script>
+(async () => {
+  const id = new URLSearchParams(location.search).get('id');
+  const user = await guard(['student', 'teacher'], null);
+  const { session: s, task } = await API(`/api/oral/sessions/${id}`);
+  if (s.status !== 'done') {
+    if (user.role === 'student') return location.replace(`/socratest/room?id=${id}`);
+    $('#main').innerHTML = `<header class="head"><p class="kicker">${esc(task.title)}</p><h1 class="page-title">${esc(s.name)} 학생이 아직 구술평가 중이에요</h1></header>`;
+    return;
+  }
+  const r = s.result, max = task.rubric.reduce((a, c) => a + c.max, 0), pct = Math.round((s.total / max) * 100);
+  $('#head').innerHTML = `<p class="kicker">${esc(task.title)} · ${user.role === 'teacher' ? `${esc(s.student_no)} ${esc(s.name)} · ` : ''}${fmtDate(s.finished_at, true)}</p>
+    <h1 class="page-title">이해 수준은 <mark>${esc(r.understanding)}</mark></h1>
+    <p class="mt-12"><span style="font-size:56px;font-weight:800;letter-spacing:-.04em" class="num">${s.total}</span><span class="flat"> / ${max}점 · ${pct}%</span></p>
+    <p class="hint">${s.evaluator === 'claude' ? '현자AI가 대화를 읽고 평가했어요' : 'API 키가 없어 규칙 기반으로 간단히 평가했어요'}</p>`;
+  $('#summary').textContent = r.summary;
+  $('#crit').innerHTML = r.criteria.map((c) => `<div class="crit"><div class="crit-top"><span class="k">${esc(c.title)}</span>
+    <span class="v">${c.score}<small> / ${c.max}</small></span></div><div class="meter"><span style="width:${Math.round((c.score / c.max) * 100)}%"></span></div>
+    ${c.comment ? `<p>${esc(c.comment)}</p>` : ''}${c.evidence ? `<p class="quote">“${esc(c.evidence)}”</p>` : ''}</div>`).join('');
+  $('#stuck').innerHTML = r.stuck_points.length ? r.stuck_points.map((p) => `<li><div><b>Q${p.question_no} · ${esc(p.what)}</b><p class="hint">${esc(p.why)}</p></div></li>`).join('')
+    : '<li><div>크게 막힌 곳 없이 설명했어요.</div></li>';
+
+  // 질문별 측정값
+  const pairs = []; let q = null;
+  for (const m of s.messages) { if (m.role === 'sage') q = m; else pairs.push({ q, a: m }); }
+  const sec = (ms) => (ms == null ? '–' : `${Math.round(ms / 1000)}초`);
+  const stuckNos = new Set(r.stuck_points.map((p) => p.question_no));
+  $('#perQ tbody').innerHTML = pairs.map(({ q, a }, i) => {
+    const g = a.meta?.gaze, tl = g?.timeline || '';
+    const bar = tl ? `<span class="timeline" title="화면 밖 ${Math.round(((g.away_ratio || 0) + (g.down_ratio || 0)) * 100)}%">${[...tl].map((c) => `<i class="${c}"></i>`).join('')}</span>` : '<span class="flat">–</span>';
+    return `<tr${stuckNos.has(i + 1) ? ' class="is-open"' : ''}><td class="num"><b>Q${i + 1}</b></td><td><b>${esc(q?.intent || '')}</b><span class="hint">${esc((q?.text || '').slice(0, 48))}${(q?.text || '').length > 48 ? '…' : ''}</span></td>
+      <td class="r num">${sec(a.meta?.latency_ms)}</td><td class="r num">${sec(a.meta?.duration_ms)}</td><td>${bar}</td>
+      <td class="r num">${a.meta?.paste_blocked ? `<span class="down">${a.meta.paste_blocked}</span>` : '0'}</td></tr>`;
+  }).join('');
+  $('#ext').innerHTML = r.extended_questions.map((x) => `<li><div>${esc(x)}</div></li>`).join('');
+  $('#next').innerHTML = r.follow_up_research.map((x) => `<li><div><b>${esc(x.title)}</b><p class="hint">${esc(x.how)}</p></div></li>`).join('');
+  $('#talk').innerHTML = s.messages.map((m) => `<p class="mt-12"><b>${m.role === 'sage' ? '현자AI' : '나'}</b> ${esc(m.text)}</p>`).join('');
+
+  if (user.role === 'teacher') {
+    $('#teacherSec').classList.remove('hidden');
+    $('#integrity').textContent = r.integrity_note;
+    $('#videos').innerHTML = (s.has_cam ? `<figure style="margin:0"><video controls preload="metadata" src="/api/oral/sessions/${id}/recording/cam"></video><figcaption class="hint">카메라</figcaption></figure>` : '<p class="hint">카메라 녹화가 없어요.</p>')
+      + (s.has_screen ? `<figure style="margin:0"><video controls preload="metadata" src="/api/oral/sessions/${id}/recording/screen"></video><figcaption class="hint">화면</figcaption></figure>` : '');
+    $('#reportLink').innerHTML = s.has_file ? `<a href="/api/oral/sessions/${id}/report" target="_blank" rel="noopener">제출한 포스터 보기 (${esc(s.report_name || '파일')})</a>`
+      : `<details class="transcript"><summary>제출한 보고서 보기</summary><p class="mt-12" style="white-space:pre-wrap">${esc(s.report_text)}</p></details>`;
+    ctaBar({ label: '구술 결과 목록', href: `/socratest/results?task_id=${task.id}` });
+  } else {
+    ctaBar({ label: '다른 과제로 구술평가 하기', href: '/socratest', note: '<a href="/socratest/history">내 구술 기록</a>' });
+  }
+})();
+</script>
+</body></html>

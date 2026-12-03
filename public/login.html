@@ -2,51 +2,55 @@
 <html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>로그인 · Proof of AI</title><link rel="stylesheet" href="/css/styles.css"></head>
 <body>
-<div class="auth-wrap">
-  <aside class="auth-side">
-    <div>
-      <h1>AI를 얼마나 <span>잘</span> 썼는지,<br>과정으로 증명합니다.</h1>
-      <p>베껴 쓰기가 아니라, 질문하고 검증하고 자신의 것으로 만든 과정을 루브릭으로 평가합니다.</p>
-      <div class="auth-points">
-        <div class="auth-point"><b>01</b><div><strong>루브릭 기반 평가</strong>질문의 명확성 · 반복적 개선 · 비판적 검증 · 주체적 활용</div></div>
-        <div class="auth-point"><b>02</b><div><strong>성장 기록</strong>평가할 때마다 점수 변화가 기록되어 나의 성장을 확인합니다.</div></div>
-        <div class="auth-point"><b>03</b><div><strong>반별 대시보드</strong>교사는 반과 학번별로 학생들의 AI 활용 역량을 살펴봅니다.</div></div>
-      </div>
-    </div>
-    <div class="auth-foot">© Proof of AI · 학생은 자신의 기록만, 교사는 반별 기록을 볼 수 있습니다.</div>
-  </aside>
-  <main class="auth-main"><div class="auth-card">
-    <div class="segmented mb-16" id="roleTabs"><button class="on" data-role="student">학생</button><button data-role="teacher">교사</button></div>
-    <h2>로그인</h2>
-    <p class="sub" id="sub">학번과 비밀번호로 로그인하세요.</p>
-    <div class="alert alert-error" id="err"></div>
-    <form id="form">
-      <div class="field"><label id="idLabel" for="login_id">학번</label>
-        <input class="input" id="login_id" autocomplete="username" placeholder="예) 30215" required></div>
-      <div class="field"><label for="password">비밀번호</label>
-        <input class="input" id="password" type="password" autocomplete="current-password" required></div>
-      <button class="btn btn-primary btn-block btn-lg mt-8" type="submit">로그인</button>
-    </form>
-    <p class="small muted mt-24" style="text-align:center">처음이신가요? <a href="/signup" id="signupLink">회원가입</a></p>
-  </div></main>
-</div>
+<main class="auth">
+  <p class="kicker"><a href="/">← 처음으로</a></p>
+  <h1 class="page-title">다시 만나서 반가워요.</h1>
+  <p class="lede mt-8">학번(선생님은 아이디)과 비밀번호를 입력해 주세요.</p>
+
+  <div class="tabs role-switch mt-24" role="tablist" aria-label="로그인 유형">
+    <button role="tab" aria-selected="true" data-role="student" type="button">학생</button>
+    <button role="tab" aria-selected="false" data-role="teacher" type="button">선생님</button>
+  </div>
+
+  <div class="alert" id="err" role="alert"></div>
+  <form id="form">
+    <div class="field"><label for="login_id" id="idLabel">학번</label>
+      <input class="input line num" id="login_id" autocomplete="username" inputmode="numeric" placeholder="30215" required></div>
+    <div class="field"><label for="password">비밀번호</label>
+      <input class="input line" id="password" type="password" autocomplete="current-password" required></div>
+    <button type="submit" class="sr-only">로그인</button>
+  </form>
+  <p class="auth-foot" id="foot"></p>
+</main>
 <script src="/js/app.js"></script>
 <script>
-let role = 'student';
-$$('#roleTabs button').forEach(b => b.onclick = () => {
-  role = b.dataset.role;
-  $$('#roleTabs button').forEach(x => x.classList.toggle('on', x === b));
-  $('#idLabel').textContent = role === 'student' ? '학번' : '아이디';
-  $('#login_id').placeholder = role === 'student' ? '예) 30215' : '교사 아이디';
-  $('#sub').textContent = role === 'student' ? '학번과 비밀번호로 로그인하세요.' : '교사 계정으로 로그인하면 반별 대시보드를 볼 수 있습니다.';
-  $('#signupLink').href = '/signup?role=' + role;
-});
-$('#form').onsubmit = async (e) => {
-  e.preventDefault();
-  try {
-    const r = await API('/api/auth/login', { method: 'POST', body: { login_id: $('#login_id').value, password: $('#password').value } });
-    location.href = r.role === 'teacher' ? '/teacher' : '/evaluate';
-  } catch (err) { $('#err').textContent = err.message; $('#err').classList.add('show'); }
-};
+(async () => {
+  const { user, allowStudentSignup } = await API('/api/me');
+  if (user) return location.replace(user.role === 'teacher' ? '/teacher' : '/evaluate');
+  let role = 'student';
+  const foot = () => {
+    $('#foot').innerHTML = role === 'teacher'
+      ? '선생님 계정이 없나요? <a href="/signup?role=teacher">인증 코드로 만들기</a>'
+      : '처음이라면 선생님께 받은 학번과 비밀번호로 로그인해 주세요.'
+        + (allowStudentSignup ? ' 받지 못했다면 <a href="/signup">직접 가입</a>할 수 있어요.' : '');
+  };
+  foot();
+  $$('.role-switch button').forEach((b) => b.onclick = () => {
+    role = b.dataset.role;
+    $$('.role-switch button').forEach((x) => x.setAttribute('aria-selected', x === b));
+    $('#idLabel').textContent = role === 'student' ? '학번' : '아이디';
+    $('#login_id').placeholder = role === 'student' ? '30215' : '아이디';
+    $('#login_id').inputMode = role === 'student' ? 'numeric' : 'text';
+    foot();
+  });
+  const submit = async () => {
+    try {
+      const r = await API('/api/auth/login', { method: 'POST', body: { login_id: $('#login_id').value, password: $('#password').value } });
+      location.href = r.must_change_pw ? '/password' : r.role === 'teacher' ? '/teacher' : '/evaluate';
+    } catch (e) { showAlert($('#err'), e.message); }
+  };
+  $('#form').onsubmit = (e) => { e.preventDefault(); submit(); };
+  ctaBar({ label: '로그인', onClick: submit });
+})();
 </script>
 </body></html>

@@ -37,7 +37,7 @@ function destroySession(req, res) {
   res.setHeader('Set-Cookie', `${COOKIE}=; HttpOnly; Path=/; SameSite=Lax; Max-Age=0`);
 }
 
-const PUBLIC_USER_COLS = 'u.id, u.role, u.login_id, u.name, u.student_no, u.grade, u.class_no, u.number';
+const PUBLIC_USER_COLS = 'u.id, u.role, u.login_id, u.name, u.student_no, u.grade, u.class_no, u.number, u.must_change_pw';
 
 function loadUser(req, _res, next) {
   const token = parseCookies(req.headers.cookie)[COOKIE];

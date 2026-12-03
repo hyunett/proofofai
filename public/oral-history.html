@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>내 구술 기록 · Proof of AI</title><link rel="stylesheet" href="/css/styles.css"></head>
+<body>
+<main class="page">
+  <header class="head"><p class="kicker">소크라테스트</p><h1 class="page-title" id="title">내 구술 기록</h1></header>
+  <ul class="list" id="list"></ul>
+</main>
+<script src="/js/app.js"></script>
+<script>
+(async () => {
+  await guard(['student'], 'oral-me');
+  const { sessions } = await API('/api/oral/my');
+  const done = sessions.filter((s) => s.status === 'done');
+  if (done.length) $('#title').textContent = `현자AI와 ${done.length}번 이야기했어요`;
+  $('#list').innerHTML = sessions.length ? sessions.map((s) => {
+    const fin = s.status === 'done';
+    return `<li><a href="${fin ? `/socratest/result?id=${s.id}` : `/socratest/room?id=${s.id}`}">
+      <span class="item-main"><span class="item-title">${esc(s.task_title)}</span><span class="item-sub">${fmtDate(s.created_at, true)} · ${fin ? esc(s.understanding || '') : '진행 중'}</span></span>
+      <span class="item-end">${fin ? `<span class="item-score num">${Math.round((s.total / s.max) * 100)}<small class="flat">%</small></span>` : '이어서 하기 →'}</span></a></li>`;
+  }).join('') : '<li class="empty">아직 구술평가 기록이 없어요.</li>';
+  ctaBar({ label: '구술평가 하러 가기', href: '/socratest' });
+})();
+</script>
+</body></html>

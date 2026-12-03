@@ -2,90 +2,74 @@
 <html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>평가 결과 · Proof of AI</title><link rel="stylesheet" href="/css/styles.css"></head>
 <body>
-<main class="page page-narrow" id="root"><div class="empty">불러오는 중…</div></main>
+<main class="page" id="root"><p class="empty">불러오는 중이에요</p></main>
 <script src="/js/app.js"></script>
 <script>
 (async () => {
-  const user = await guard(['student', 'teacher'], 'me');
+  const user = await guard(['student', 'teacher'], null);
   const id = new URLSearchParams(location.search).get('id');
   let data;
   try { data = await API(`/api/evaluations/${encodeURIComponent(id)}`); }
-  catch (e) { $('#root').innerHTML = `<div class="card empty"><h3>평가를 찾을 수 없습니다</h3><p>${esc(e.message)}</p></div>`; return; }
+  catch (e) { $('#root').innerHTML = `<div class="empty"><strong>평가를 찾을 수 없어요</strong>${esc(e.message)}</div>`; return; }
+
   const { evaluation: ev, previousTotal, selfQuestions } = data;
-  const maxTotal = ev.scores.reduce((a, c) => a + c.max, 0);
-  const pct = ev.total / maxTotal;
-  const R = 88, C = 2 * Math.PI * R;
-  const delta = previousTotal == null ? null : ev.total - previousTotal;
   const res = ev.result;
-  const selfMap = Object.fromEntries(selfQuestions.map((q, i) => [q.key, ev.self_assessment[i]]));
-  const levelBadge = (lv) => `<span class="badge ${lv === '우수' ? 'badge-good' : lv === '양호' ? 'badge-accent' : lv === '보통' ? 'badge-warn' : 'badge-bad'}">${lv}</span>`;
-  const back = user.role === 'teacher' ? `<a class="btn btn-sm" href="javascript:history.back()">← 대시보드로</a>` : `<a class="btn btn-sm" href="/me">← 내 기록</a>`;
+  const maxTotal = ev.scores.reduce((a, c) => a + c.max, 0);
+  const pct = Math.round(ev.total / maxTotal * 100);
+  const delta = previousTotal == null ? null : ev.total - previousTotal;
+  const self = Object.fromEntries(selfQuestions.map((q, i) => [q.key, ev.self_assessment[i]]));
+  const isTeacher = user.role === 'teacher';
+  const deltaLine = delta == null ? '첫 번째 평가예요. 여기서부터 변화를 기록할게요.'
+    : delta > 0 ? `지난번보다 <mark>${delta}점 올랐어요.</mark>` : delta < 0 ? `지난번보다 ${-delta}점 낮아요. 아래 메모를 같이 봐요.` : '지난번과 같은 점수예요.';
 
   $('#root').innerHTML = `
-    <div class="row mb-16">${back}<span class="spacer"></span>
-      ${user.role === 'student' ? '<a class="btn btn-sm btn-primary" href="/evaluate">새 평가하기</a>' : ''}</div>
+    <header class="head">
+      <p class="kicker">${isTeacher ? `<a href="javascript:history.back()">← 대시보드</a> · ${esc(ev.name)} ${esc(ev.student_no)} · ` : ''}${fmtDate(ev.created_at, true)}</p>
+      <h1 class="page-title">${esc(ev.title || '이번 대화')}</h1>
+      <p class="num" style="margin-top:20px;font-size:64px;font-weight:800;letter-spacing:-0.045em;line-height:1">${ev.total}<span style="font-size:20px;color:var(--muted);font-weight:600;letter-spacing:-0.01em"> / ${maxTotal}점</span></p>
+      <p class="lede mt-12">${deltaLine}</p>
+      <p class="caption mt-8">${esc(ev.rubric_name)} · ${depBadge(res.dependency.level)} · ${ev.evaluator === 'claude' ? 'Claude가 읽고 평가했어요' : '규칙 기반 자동 평가'}</p>
+    </header>
 
-    <section class="card result-hero">
-      <div class="ring">
-        <svg width="200" height="200" viewBox="0 0 200 200">
-          <circle cx="100" cy="100" r="${R}" fill="none" stroke="#eef0f3" stroke-width="14"/>
-          <circle cx="100" cy="100" r="${R}" fill="none" stroke="#2f54eb" stroke-width="14" stroke-linecap="round"
-            stroke-dasharray="${C}" stroke-dashoffset="${C * (1 - pct)}"/>
-        </svg>
-        <div class="ring-center"><div><div class="ring-score num">${ev.total}</div><div class="ring-max">/ ${maxTotal}점</div></div></div>
-      </div>
-      <div>
-        <div class="eyebrow">${esc(ev.rubric_name)}</div>
-        <h1 class="page-title" style="font-size:24px">${esc(ev.title || 'AI 활용 평가 결과')}</h1>
-        <p class="muted small mt-8">${esc(ev.name)} · ${esc(ev.student_no)} · ${fmtDate(ev.created_at, true)}</p>
-        <p class="mt-16" style="color:var(--ink-2)">${esc(res.summary)}</p>
-        <div class="meta-row">
-          ${depBadge(res.dependency.level)}
-          <span class="badge">${ev.evaluator === 'claude' ? 'AI 평가 (Claude)' : '규칙 기반 자동 평가'}</span>
-          ${res.student_turns ? `<span class="badge">학생 발화 ${res.student_turns}회</span>` : ''}
-        </div>
-        <dl class="kv">
-          <div><dt>이전 대비</dt><dd class="num">${fmtDelta(delta)}</dd></div>
-          <div><dt>100점 환산</dt><dd class="num">${Math.round(pct * 100)}</dd></div>
-          <div><dt>AI 의존도</dt><dd>${esc(res.dependency.level)}</dd></div>
-        </dl>
-      </div>
+    <p class="lede" style="font-size:17px">${esc(res.summary)}</p>
+
+    <section class="section" aria-labelledby="h1">
+      <div class="section-head"><span class="section-no">01</span><h2 class="title" id="h1">기준별로 보면</h2></div>
+      ${ev.scores.map((c) => `
+        <div class="crit">
+          <div class="crit-top"><span class="k">${esc(c.title)}</span><span class="v">${c.score}<small> / ${c.max}</small></span></div>
+          <div class="meter" aria-hidden="true"><span style="width:${(c.score / c.max) * 100}%"></span></div>
+          <p class="crit-meta">${esc(c.level)}${self[c.key] ? ` · 내가 매긴 점수 ${self[c.key]} / 5` : ''}</p>
+          ${c.comment ? `<p>${esc(c.comment)}</p>` : ''}
+          ${c.evidence ? `<p class="quote">“${esc(c.evidence)}”</p>` : ''}
+        </div>`).join('')}
     </section>
 
-    <section class="card mt-16">
-      <div class="card-head"><div><div class="card-title">기준별 점수</div>
-        <div class="card-sub">막대는 AI 평가 점수, 세로선은 자기평가(환산)입니다.</div></div></div>
-      <div class="card-pad">
-        ${ev.scores.map((c) => {
-          const s = selfMap[c.key]; const selfPct = s ? ((s - 1) / 4) * 100 : null;
-          return `<div class="score-row">
-            <div class="score-top" style="margin-bottom:28px"><span class="score-name">${esc(c.title)}</span>${levelBadge(c.level)}
-              <span class="score-num num">${c.score}<small> / ${c.max}</small></span></div>
-            <div class="bar"><div class="bar-fill" style="width:${(c.score / c.max) * 100}%"></div>
-              ${selfPct != null ? `<div class="bar-self ${selfPct >= 85 ? 'edge-r' : selfPct <= 10 ? 'edge-l' : ''}" style="left:calc(${selfPct}% - 1px)" data-label="자기평가 ${s}"></div>` : ''}</div>
-            ${c.comment ? `<p class="score-comment">${esc(c.comment)}</p>` : ''}
-            ${c.evidence ? `<div class="quote">“${esc(c.evidence)}”</div>` : ''}
-          </div>`; }).join('')}
+    <section class="section" aria-labelledby="h2">
+      <div class="section-head"><span class="section-no">02</span><h2 class="title" id="h2">선생님의 메모</h2></div>
+      <div class="cols" style="gap:24px 48px">
+        <div class="group"><h3 class="group-title">잘했어요</h3><ol class="numbered">${res.strengths.map((s) => `<li><span>${esc(s)}</span></li>`).join('')}</ol></div>
+        <div class="group" style="margin-top:0"><h3 class="group-title">다음엔 이렇게 해 봐요</h3><ol class="numbered">${res.improvements.map((s) => `<li><span>${esc(s)}</span></li>`).join('')}</ol></div>
       </div>
     </section>
 
-    <div class="grid-2 mt-16">
-      <section class="card card-pad"><div class="card-title mb-16">잘한 점</div>
-        <ul class="bullets good">${res.strengths.map((s) => `<li>${esc(s)}</li>`).join('')}</ul></section>
-      <section class="card card-pad"><div class="card-title mb-16">다음에 시도해 볼 점</div>
-        <ul class="bullets warn">${res.improvements.map((s) => `<li>${esc(s)}</li>`).join('')}</ul></section>
-    </div>
-
-    <section class="card card-pad mt-16">
-      <div class="card-title">AI 의존도 · 자기평가 비교</div>
-      <p class="mt-8" style="color:var(--ink-2)">${depBadge(res.dependency.level)} ${esc(res.dependency.reason)}</p>
-      <p class="mt-8" style="color:var(--ink-2)">${esc(res.self_gap_comment)}</p>
-      <p class="small muted mt-16">자기평가 응답: ${selfQuestions.map((q, i) => `${i + 1}번 ${ev.self_assessment[i]}점`).join(' · ')}</p>
-      ${ev.note ? `<div class="quote">${esc(ev.note)}</div>` : ''}
+    <section class="section" aria-labelledby="h3">
+      <div class="section-head"><span class="section-no">03</span><h2 class="title" id="h3">AI에 얼마나 기댔을까요</h2></div>
+      <ul class="rows">
+        <li class="score-row"><span class="k">AI 의존도</span><span class="v">${depText(res.dependency.level)}</span></li>
+        <li class="score-row"><span class="k">100점으로 바꾸면</span><span class="v">${pct}점</span></li>
+        <li class="score-row"><span class="k">지난번과 비교</span><span class="v">${fmtDelta(delta)}</span></li>
+        ${res.student_turns ? `<li class="score-row"><span class="k">내가 말한 횟수</span><span class="v">${res.student_turns}번</span></li>` : ''}
+      </ul>
+      <p class="lede mt-12">${esc(res.dependency.reason)} ${esc(res.self_gap_comment)}</p>
+      ${ev.note ? `<p class="quote mt-12">남긴 말 · ${esc(ev.note)}</p>` : ''}
     </section>
 
-    <details class="card mt-16"><summary class="card-head" style="cursor:pointer;border:0"><span class="card-title">제출한 대화 기록 보기</span></summary>
-      <pre style="white-space:pre-wrap;margin:0;padding:0 24px 24px;font-family:inherit;font-size:13.5px;color:var(--ink-2)">${esc(ev.transcript)}</pre></details>`;
+    <section class="section">
+      <details class="transcript"><summary>제출한 대화 다시 보기</summary><pre>${esc(ev.transcript)}</pre></details>
+    </section>`;
+
+  if (!isTeacher) ctaBar({ label: '새 대화 평가 받기', href: '/evaluate', note: '<a href="/me">내 기록 보기</a>' });
 })();
 </script>
 </body></html>

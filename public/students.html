@@ -1,0 +1,266 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>학생 관리 · Proof of AI</title><link rel="stylesheet" href="/css/styles.css"></head>
+<body>
+<main class="page wide">
+  <header class="head">
+    <p class="kicker">학생 관리</p>
+    <h1 class="page-title">명단을 올리면 계정이 한 번에 만들어져요</h1>
+    <p class="lede">엑셀 명단으로 학생을 등록하고, 비밀번호를 나눠 주거나 초기화할 수 있어요. 학생은 처음 로그인할 때 비밀번호를 직접 바꿔요.</p>
+  </header>
+
+  <!-- 01 명단 올리기 -->
+  <section class="section" aria-labelledby="u1">
+    <div class="section-head"><span class="section-no">01</span><h2 class="title" id="u1">엑셀로 한 번에 등록하기</h2>
+      <span class="section-aside"><a href="/api/teacher/roster/template.xlsx">양식 받기 (.xlsx)</a></span></div>
+
+    <div id="uploadStep">
+      <label class="drop" id="drop" for="file">
+        <strong id="dropTitle">명단 파일을 여기에 놓아 주세요</strong>
+        <span class="caption" id="dropSub">.xlsx 또는 .csv · 첫 줄에 ‘학번’, ‘이름’ 열이 있으면 돼요</span>
+      </label>
+      <input type="file" id="file" class="sr-only" accept=".xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv">
+
+      <fieldset style="border:0;padding:0;margin:24px 0 0">
+        <legend class="field-label" style="margin-bottom:12px">처음 비밀번호는 어떻게 할까요?</legend>
+        <div class="choices two" id="importMode">
+          <label class="choice"><input type="radio" name="imode" value="random" checked>
+            <div class="choice-top"><span class="choice-dot"></span><span class="choice-name">학생마다 다르게</span></div>
+            <p class="choice-desc">8자리 임시 비밀번호를 만들어 드려요. 등록이 끝나면 나눠 줄 쪽지를 인쇄할 수 있어요.</p></label>
+          <label class="choice"><input type="radio" name="imode" value="common">
+            <div class="choice-top"><span class="choice-dot"></span><span class="choice-name">모두 같은 비밀번호</span></div>
+            <p class="choice-desc">칠판에 적어 알려 주기 편해요.</p>
+            <div class="choice-body"><input class="input" id="icommon" placeholder="예) poai2026" autocomplete="off" aria-label="공통 비밀번호"></div></label>
+        </div>
+        <p class="caption mt-12">명단에 ‘비밀번호’ 열이 있으면 그 값이 먼저 쓰여요.</p>
+        <label class="check mt-12"><input type="checkbox" id="updateExisting"> 이미 등록된 학번은 이름을 명단대로 고쳐요</label>
+      </fieldset>
+      <div class="alert mt-12" id="uploadErr" role="alert"></div>
+      <div id="preview" class="mt-24"></div>
+    </div>
+
+    <div id="doneStep" class="hidden"></div>
+  </section>
+
+  <!-- 02 등록된 학생 -->
+  <section class="section" aria-labelledby="u2">
+    <div class="section-head"><span class="section-no">02</span><h2 class="title" id="u2">등록된 학생</h2></div>
+    <form class="filters" onsubmit="return false" style="margin-bottom:16px">
+      <div class="field"><label for="grade">학년</label><select class="select" id="grade"></select></div>
+      <div class="field"><label for="cls">반</label><select class="select" id="cls"></select></div>
+    </form>
+    <div id="roster"></div>
+  </section>
+</main>
+
+<div class="scrim" id="scrim"></div>
+<aside class="panel" id="panel" role="dialog" aria-modal="true" aria-labelledby="panelTitle" aria-hidden="true">
+  <div class="panel-head"><h2 class="title" id="panelTitle" style="font-size:20px;flex:1">비밀번호 초기화</h2>
+    <button class="btn btn-outline btn-sm" id="panelClose" type="button">닫기</button></div>
+  <div class="panel-body" id="panelBody"></div>
+</aside>
+
+<script src="/js/app.js"></script>
+<script>
+(async () => {
+  await guard(['teacher'], 'students');
+  let upload = null, preview = null, selected = new Set(), students = [], panelOpen = false;
+
+  // ───── 공통: 결과 내려받기·인쇄 ─────
+  const credsTable = (list) => `
+    <div class="table-wrap"><table class="table"><thead><tr><th scope="col">학번</th><th scope="col">이름</th><th scope="col">임시 비밀번호</th></tr></thead>
+    <tbody>${list.map((r) => `<tr><td class="num">${esc(r.student_no)}</td><td>${esc(r.name)}</td><td class="pw">${esc(r.password)}</td></tr>`).join('')}</tbody></table></div>`;
+  function downloadCsv(list, name) {
+    const lines = ['학번,이름,임시 비밀번호', ...list.map((r) => [r.student_no, r.name, r.password].map((v) => `"${String(v).replace(/"/g, '""')}"`).join(','))];
+    const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob(['﻿' + lines.join('\n')], { type: 'text/csv' })), download: name });
+    a.click(); URL.revokeObjectURL(a.href);
+  }
+  function printSlips(list) {
+    const w = window.open('', '_blank');
+    if (!w) return alert('팝업이 막혀 있어요. 브라우저에서 팝업을 허용해 주세요.');
+    w.document.write(`<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>로그인 안내 쪽지</title>
+      <link rel="stylesheet" href="${location.origin}/vendor/pretendard/pretendardvariable-dynamic-subset.css">
+      <style>body{font-family:"Pretendard Variable",sans-serif;margin:16px;color:#111;word-break:keep-all}
+      .grid{display:grid;grid-template-columns:1fr 1fr;gap:0}.slip{border:1px dashed #999;padding:18px 20px;break-inside:avoid}
+      .s{font-size:12px;color:#6f6b63}.n{font-size:18px;font-weight:800;margin:4px 0 10px}.r{display:flex;justify-content:space-between;font-size:14px;padding:3px 0}
+      .pw{font-family:ui-monospace,Menlo,Consolas,monospace;font-weight:700;font-size:16px}@media print{body{margin:0}}</style></head><body>
+      <div class="grid">${list.map((r) => `<div class="slip"><div class="s">Proof of AI · ${location.host}</div>
+        <div class="n">${esc(r.name)}</div><div class="r"><span>학번</span><b>${esc(r.student_no)}</b></div>
+        <div class="r"><span>임시 비밀번호</span><span class="pw">${esc(r.password)}</span></div>
+        <div class="s" style="margin-top:8px">처음 로그인하면 비밀번호를 새로 정해요.</div></div>`).join('')}</div>
+      <script>window.onload=()=>window.print()<\/script></body></html>`);
+    w.document.close();
+  }
+  const credsBlock = (list, fname) => {
+    const id = 'c' + Math.random().toString(36).slice(2, 7);
+    setTimeout(() => {
+      $(`#${id}dl`).onclick = () => downloadCsv(list, fname);
+      $(`#${id}pr`).onclick = () => printSlips(list);
+    });
+    return `<div class="row" style="margin:16px 0">
+        <button class="btn btn-outline btn-sm" id="${id}pr" type="button">나눠 줄 쪽지 인쇄</button>
+        <button class="btn btn-outline btn-sm" id="${id}dl" type="button">명단 내려받기 (CSV)</button></div>
+      <p class="alert info show">이 화면을 벗어나면 임시 비밀번호를 다시 볼 수 없어요. 지금 인쇄하거나 내려받아 두세요.</p>
+      ${credsTable(list)}`;
+  };
+
+  // ───── 01 업로드 ─────
+  const mode = () => $('input[name=imode]:checked').value;
+  async function pickFile(f) {
+    $('#uploadErr').classList.remove('show');
+    if (!f) return;
+    if (f.size > 5_000_000) return showAlert($('#uploadErr'), '파일이 너무 커요. 5MB 이하로 올려 주세요.');
+    const b64 = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1]); r.onerror = no; r.readAsDataURL(f); });
+    upload = { filename: f.name, file: b64 };
+    $('#dropTitle').textContent = f.name;
+    $('#dropSub').textContent = '다른 파일을 놓거나 눌러서 바꿀 수 있어요';
+    try { preview = await API('/api/teacher/roster/preview', { method: 'POST', body: upload }); renderPreview(); }
+    catch (e) { preview = null; $('#preview').innerHTML = ''; showAlert($('#uploadErr'), e.message); }
+    updateCta();
+  }
+  function renderPreview() {
+    const r = preview.rows;
+    const n = { new: r.filter((x) => x.status === 'new').length, exists: r.filter((x) => x.status === 'exists').length, error: r.filter((x) => x.status === 'error').length };
+    const badge = (x) => x.status === 'new' ? '<b>새로 등록</b>'
+      : x.status === 'exists' ? `<span class="flat">이미 있음${x.existing_name !== x.name ? ` · 지금 이름 ${esc(x.existing_name)}` : ''}</span>`
+      : `<span class="tag warn">${esc(x.error)}</span>`;
+    $('#preview').innerHTML = `
+      <ul class="rows" style="margin-bottom:24px">
+        <li class="score-row"><span class="k">새로 등록할 학생</span><span class="v">${n.new}명</span></li>
+        <li class="score-row"><span class="k">이미 등록된 학생</span><span class="v">${n.exists}명</span></li>
+        <li class="score-row"><span class="k">확인이 필요한 줄</span><span class="v ${n.error ? 'down' : ''}">${n.error}줄</span></li>
+      </ul>
+      <div class="table-wrap" style="max-height:440px;overflow:auto"><table class="table">
+        <caption class="sr-only">올린 명단 미리보기</caption>
+        <thead><tr><th scope="col" class="r">줄</th><th scope="col">학번</th><th scope="col">이름</th><th scope="col">비밀번호</th><th scope="col">상태</th></tr></thead>
+        <tbody>${r.map((x) => `<tr><td class="r caption">${x.line}</td><td class="num">${esc(x.student_no) || '<span class="flat">–</span>'}</td>
+          <td>${esc(x.name) || '<span class="flat">–</span>'}</td><td class="caption">${x.password ? '명단 값' : ''}</td><td>${badge(x)}</td></tr>`).join('')}</tbody>
+      </table></div>`;
+  }
+  async function doImport() {
+    if (mode() === 'common' && $('#icommon').value.length < 4) return showAlert($('#uploadErr'), '공통 비밀번호를 4자 이상 적어 주세요.');
+    try {
+      const { results } = await API('/api/teacher/roster/import', { method: 'POST', body: {
+        ...upload, mode: mode(), common_password: $('#icommon').value, update_existing: $('#updateExisting').checked } });
+      const created = results.filter((r) => r.status === 'created');
+      const updated = results.filter((r) => r.status === 'updated').length;
+      const skipped = results.filter((r) => r.status === 'skipped').length;
+      const errors = results.filter((r) => r.status === 'error').length;
+      $('#uploadStep').classList.add('hidden');
+      $('#doneStep').classList.remove('hidden');
+      $('#doneStep').innerHTML = `
+        <p class="page-title"><mark>${created.length}명</mark>을 등록했어요</p>
+        <p class="lede mt-8">${[updated && `이름 고친 학생 ${updated}명`, skipped && `이미 있던 학생 ${skipped}명`, errors && `건너뛴 줄 ${errors}줄`].filter(Boolean).join(' · ') || '명단의 모든 학생을 새로 만들었어요.'}</p>
+        ${created.length ? credsBlock(created, `학생계정_${new Date().toISOString().slice(0, 10)}.csv`) : ''}
+        <p class="mt-24"><button class="linkbtn" type="button" id="again">다른 명단 올리기</button></p>`;
+      $('#again').onclick = resetUpload;
+      upload = preview = null;
+      await refreshClasses();
+      updateCta();
+    } catch (e) { showAlert($('#uploadErr'), e.message); }
+  }
+  function resetUpload() {
+    $('#doneStep').classList.add('hidden'); $('#uploadStep').classList.remove('hidden');
+    $('#preview').innerHTML = ''; $('#file').value = '';
+    $('#dropTitle').textContent = '명단 파일을 여기에 놓아 주세요';
+    $('#dropSub').textContent = '.xlsx 또는 .csv · 첫 줄에 ‘학번’, ‘이름’ 열이 있으면 돼요';
+    upload = preview = null; updateCta();
+  }
+  $('#file').onchange = (e) => pickFile(e.target.files[0]);
+  const drop = $('#drop');
+  ['dragenter', 'dragover'].forEach((t) => drop.addEventListener(t, (e) => { e.preventDefault(); drop.classList.add('over'); }));
+  ['dragleave', 'drop'].forEach((t) => drop.addEventListener(t, (e) => { e.preventDefault(); drop.classList.remove('over'); }));
+  drop.addEventListener('drop', (e) => pickFile(e.dataTransfer.files[0]));
+
+  // ───── 02 명단 ─────
+  let classes = [];
+  async function refreshClasses() {
+    ({ classes } = await API('/api/teacher/classes'));
+    const keepG = $('#grade').value, keepC = $('#cls').value;
+    const grades = [...new Set(classes.map((c) => c.grade))];
+    $('#grade').innerHTML = grades.map((g) => `<option value="${g}">${g}학년</option>`).join('');
+    if (grades.includes(Number(keepG))) $('#grade').value = keepG;
+    fillClasses();
+    if ([...$('#cls').options].some((o) => o.value === keepC)) $('#cls').value = keepC;
+    await loadRoster();
+  }
+  function fillClasses() {
+    const g = Number($('#grade').value);
+    $('#cls').innerHTML = classes.filter((c) => c.grade === g).map((c) => `<option value="${c.class_no}">${c.class_no}반 · ${c.students}명</option>`).join('');
+  }
+  $('#grade').onchange = () => { fillClasses(); loadRoster(); };
+  $('#cls').onchange = loadRoster;
+
+  async function loadRoster() {
+    selected.clear();
+    if (!classes.length) { $('#roster').innerHTML = '<div class="empty"><strong>아직 등록된 학생이 없어요</strong>위에서 명단을 올려 주세요.</div>'; updateCta(); return; }
+    ({ students } = await API(`/api/teacher/roster?grade=${$('#grade').value}&class=${$('#cls').value}`));
+    $('#roster').innerHTML = `
+      <div class="table-wrap"><table class="table">
+        <caption class="sr-only">등록된 학생 목록</caption>
+        <thead><tr><th scope="col" style="width:48px"><label class="check"><input type="checkbox" id="all"><span class="sr-only">모두 선택</span></label></th>
+          <th scope="col">학번</th><th scope="col">이름</th><th scope="col" class="r">평가</th><th scope="col">비밀번호</th><th scope="col">등록일</th></tr></thead>
+        <tbody>${students.map((s) => `<tr>
+          <td><label class="check"><input type="checkbox" data-sel="${s.id}"><span class="sr-only">${esc(s.name)} 선택</span></label></td>
+          <td class="num">${esc(s.student_no)}</td><td><b>${esc(s.name)}</b></td><td class="r">${s.evaluations}번</td>
+          <td>${s.must_change_pw ? '<span class="tag warn">임시 비밀번호</span>' : '<span class="flat">학생이 바꿈</span>'}</td>
+          <td class="caption num">${fmtDate(s.created_at)}</td></tr>`).join('')}</tbody></table></div>`;
+    $('#all').onchange = (e) => { $$('[data-sel]').forEach((c) => { c.checked = e.target.checked; c.dispatchEvent(new Event('change')); }); };
+    $$('[data-sel]').forEach((c) => c.onchange = () => { c.checked ? selected.add(Number(c.dataset.sel)) : selected.delete(Number(c.dataset.sel)); updateCta(); });
+    updateCta();
+  }
+
+  // ───── 비밀번호 초기화 패널 ─────
+  function openReset() {
+    panelOpen = true;
+    const names = students.filter((s) => selected.has(s.id));
+    $('#panelBody').innerHTML = `
+      <p class="lede">${names.length}명의 비밀번호를 새로 정해요. 로그인되어 있던 기기에서는 로그아웃되고, 다음 로그인 때 학생이 직접 바꾸게 돼요.</p>
+      <p class="caption mt-12">${names.slice(0, 8).map((s) => esc(s.name)).join(', ')}${names.length > 8 ? ` 외 ${names.length - 8}명` : ''}</p>
+      <div class="choices mt-24">
+        <label class="choice"><input type="radio" name="rmode" value="random" checked>
+          <div class="choice-top"><span class="choice-dot"></span><span class="choice-name">학생마다 다르게</span></div></label>
+        <label class="choice"><input type="radio" name="rmode" value="common">
+          <div class="choice-top"><span class="choice-dot"></span><span class="choice-name">모두 같은 비밀번호</span></div>
+          <div class="choice-body"><input class="input" id="rcommon" placeholder="예) poai2026" autocomplete="off" aria-label="공통 비밀번호"></div></label>
+      </div>
+      <div class="alert mt-12" id="resetErr" role="alert"></div>
+      <button class="btn btn-block mt-24" id="doReset" type="button">${names.length}명 초기화하기</button>`;
+    $('#doReset').onclick = async () => {
+      const m = $('input[name=rmode]:checked').value;
+      if (m === 'common' && $('#rcommon').value.length < 4) return showAlert($('#resetErr'), '공통 비밀번호를 4자 이상 적어 주세요.');
+      try {
+        const { results } = await API('/api/teacher/roster/reset', { method: 'POST', body: { ids: [...selected], mode: m, common_password: $('#rcommon').value } });
+        $('#panelBody').innerHTML = `<p class="title"><mark>${results.length}명</mark>의 비밀번호를 바꿨어요.</p>
+          ${credsBlock(results, `비밀번호초기화_${new Date().toISOString().slice(0, 10)}.csv`)}`;
+        loadRoster();
+      } catch (e) { showAlert($('#resetErr'), e.message); }
+    };
+    $('#panel').classList.add('open'); $('#scrim').classList.add('open'); $('#panel').setAttribute('aria-hidden', 'false');
+    document.body.style.overflow = 'hidden';
+    $('.cta-bar')?.classList.add('hidden');
+    $('#panelClose').focus();
+  }
+  function closePanel() {
+    panelOpen = false;
+    $('#panel').classList.remove('open'); $('#scrim').classList.remove('open'); $('#panel').setAttribute('aria-hidden', 'true');
+    document.body.style.overflow = '';
+    updateCta();
+  }
+  $('#panelClose').onclick = closePanel; $('#scrim').onclick = closePanel;
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && panelOpen) closePanel(); });
+
+  // ───── 아래 버튼: 지금 할 일 하나 ─────
+  function updateCta() {
+    const newCount = preview?.rows.filter((x) => x.status === 'new' || (x.status === 'exists' && $('#updateExisting').checked)).length || 0;
+    const nNew = preview?.rows.filter((x) => x.status === 'new').length || 0;
+    if (preview && newCount) ctaBar({ label: nNew ? `${nNew}명 등록하기` : '명단대로 이름 고치기', onClick: doImport, wide: true, note: `${esc(upload.filename)}` });
+    else if (selected.size) ctaBar({ label: `${selected.size}명 비밀번호 초기화`, onClick: openReset, wide: true, note: '선택한 학생' });
+    else ctaBar({ label: '명단 파일 고르기', onClick: () => $('#file').click(), wide: true });
+  }
+  $('#updateExisting').onchange = updateCta;
+
+  await refreshClasses();
+})();
+</script>
+</body></html>

@@ -2,27 +2,31 @@
 <html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>반별 대시보드 · Proof of AI</title><link rel="stylesheet" href="/css/styles.css"></head>
 <body>
-<main class="page">
-  <div class="page-head">
-    <div class="eyebrow">교사 대시보드</div>
-    <h1 class="page-title">반별 AI 활용 역량</h1>
-    <p class="page-desc">학년과 반을 고르면 반 전체의 점수 변화와 학생별 기록을 볼 수 있습니다.</p>
-  </div>
-
-  <section class="card card-pad mb-16">
-    <div class="row" style="flex-wrap:wrap;gap:12px">
-      <div class="field" style="margin:0;min-width:120px"><label for="grade">학년</label><select class="select" id="grade"></select></div>
-      <div class="field" style="margin:0;min-width:120px"><label for="cls">반</label><select class="select" id="cls"></select></div>
-      <div class="field" style="margin:0;min-width:200px"><label for="sno">학번으로 찾기</label>
-        <input class="input" id="sno" list="snoList" placeholder="예) 30215" inputmode="numeric"><datalist id="snoList"></datalist></div>
-      <span class="spacer"></span>
-      <a class="btn" id="csvBtn" style="align-self:flex-end">CSV 내보내기</a>
+<main class="page wide">
+  <header class="head head-row">
+    <div>
+      <p class="kicker" id="kicker">반별 대시보드</p>
+      <h1 class="page-title" id="headline">우리 반은 AI를 어떻게 쓰고 있을까요</h1>
     </div>
-  </section>
-
-  <div id="board"></div>
-  <div id="detail" class="mt-24"></div>
+    <form class="filters" id="filters" onsubmit="return false">
+      <div class="field"><label for="grade">학년</label><select class="select" id="grade"></select></div>
+      <div class="field"><label for="cls">반</label><select class="select" id="cls"></select></div>
+      <div class="field grow"><label for="sno">학번으로 찾기</label>
+        <input class="input num" id="sno" list="snoList" inputmode="numeric" placeholder="30215"><datalist id="snoList"></datalist></div>
+    </form>
+  </header>
+  <div id="board"><p class="empty">불러오는 중이에요</p></div>
 </main>
+
+<div class="scrim" id="scrim"></div>
+<aside class="panel" id="panel" role="dialog" aria-modal="true" aria-labelledby="panelTitle" aria-hidden="true">
+  <div class="panel-head">
+    <div style="flex:1;min-width:0"><h2 class="title" id="panelTitle" style="font-size:20px"></h2><p class="caption" id="panelSub"></p></div>
+    <button class="btn btn-outline btn-sm" id="panelClose" type="button">닫기</button>
+  </div>
+  <div class="panel-body" id="panelBody"></div>
+</aside>
+
 <script src="/vendor/chart.umd.js"></script>
 <script src="/js/app.js"></script>
 <script src="/js/history.js"></script>
@@ -32,12 +36,12 @@
   chartDefaults();
   const { classes } = await API('/api/teacher/classes');
   const qs = new URLSearchParams(location.search);
-  let charts = [], current = null, sortKey = 'student_no', sortDir = 1;
+  let current = null, trendChart = null, panelChart = null, sortKey = 'student_no', sortDir = 1, period = 'all', lastFocus = null;
 
   if (!classes.length) {
-    $('#board').innerHTML = `<div class="card empty"><h3>아직 가입한 학생이 없습니다</h3>
-      <p>학생들이 학번으로 회원가입하면 학년·반별로 자동 분류됩니다.</p></div>`;
-    $$('#grade,#cls,#sno,#csvBtn').forEach((el) => el.setAttribute('disabled', ''));
+    $('#filters').classList.add('hidden');
+    $('#board').innerHTML = `<div class="empty"><strong>아직 등록된 학생이 없어요</strong>
+      학생 명단 엑셀을 올리면 학년과 반별로 정리돼요.<div class="mt-lg"><a class="btn" href="/students">학생 명단 올리기</a></div></div>`;
     return;
   }
 
@@ -45,138 +49,155 @@
   $('#grade').innerHTML = grades.map((g) => `<option value="${g}">${g}학년</option>`).join('');
   const fillClasses = () => {
     const g = Number($('#grade').value);
-    $('#cls').innerHTML = classes.filter((c) => c.grade === g)
-      .map((c) => `<option value="${c.class_no}">${c.class_no}반 · ${c.students}명</option>`).join('');
+    $('#cls').innerHTML = classes.filter((c) => c.grade === g).map((c) => `<option value="${c.class_no}">${c.class_no}반</option>`).join('');
   };
   $('#grade').value = qs.get('grade') || grades[0]; fillClasses();
   if (qs.get('class')) $('#cls').value = qs.get('class');
   $('#grade').onchange = () => { fillClasses(); load(); };
   $('#cls').onchange = () => load();
 
-  async function load(studentId) {
+  async function load(openId) {
     const g = $('#grade').value, c = $('#cls').value;
-    history.replaceState(null, '', `/teacher?grade=${g}&class=${c}${studentId ? `&student=${studentId}` : ''}`);
-    $('#csvBtn').href = `/api/teacher/export.csv?grade=${g}&class=${c}`;
+    history.replaceState(null, '', `/teacher?grade=${g}&class=${c}`);
     current = await API(`/api/teacher/class?grade=${g}&class=${c}`);
     $('#snoList').innerHTML = current.students.map((s) => `<option value="${s.student_no}">${esc(s.name)}</option>`).join('');
-    renderBoard();
-    $('#detail').innerHTML = '';
-    if (studentId) openStudent(Number(studentId));
+    $('#kicker').textContent = `${g}학년 ${c}반 · 학생 ${current.summary.students}명`;
+    const ch = current.summary.avgChange;
+    $('#headline').innerHTML = ch > 0 ? `${c}반은 처음보다 <mark>평균 ${ch}점</mark> 자랐어요` : `${g}학년 ${c}반은 AI를 어떻게 쓰고 있을까요`;
+    render();
+    if (openId) openStudent(Number(openId));
   }
 
-  function renderBoard() {
+  function render() {
     const d = current, s = d.summary;
-    charts.forEach((ch) => ch.destroy()); charts = [];
+    const highDep = d.dependency['높음'];
     $('#board').innerHTML = `
-      <div class="grid-4">
-        <div class="card stat"><div class="stat-label">참여 학생</div>
-          <div class="stat-value num">${s.evaluated}<small>/ ${s.students}명</small></div>
-          <div class="stat-foot">참여율 ${s.students ? Math.round(s.evaluated / s.students * 100) : 0}%</div></div>
-        <div class="card stat"><div class="stat-label">누적 평가</div><div class="stat-value num">${s.evaluations}<small>건</small></div>
-          <div class="stat-foot">학생당 평균 ${s.evaluated ? (s.evaluations / s.evaluated).toFixed(1) : 0}회</div></div>
-        <div class="card stat"><div class="stat-label">반 평균 (최근 평가)</div><div class="stat-value num">${s.avgLatest ?? '–'}<small>점</small></div>
-          <div class="stat-foot">100점 환산</div></div>
-        <div class="card stat"><div class="stat-label">평균 성장 (첫 → 최근)</div><div class="stat-value num">${s.avgChange == null ? '–' : fmtDelta(s.avgChange)}</div>
-          <div class="stat-foot">2회 이상 평가한 학생 기준</div></div>
+      <div class="figures">
+        <div class="figure lead"><span class="label">반 평균</span><span class="value">${s.avgLatest ?? '–'}<small>/ 100</small></span>
+          <span class="desc">학생별 최근 평가 기준</span></div>
+        <div class="figure"><span class="label">평균 성장</span><span class="value">${s.avgChange == null ? '–' : fmtDelta(s.avgChange)}</span>
+          <span class="desc">첫 평가 → 최근 평가</span></div>
+        <div class="figure"><span class="label">참여한 학생</span><span class="value">${s.evaluated}<small>/ ${s.students}명</small></span>
+          <span class="desc">${s.students - s.evaluated ? `${s.students - s.evaluated}명은 아직 평가 전` : '모두 참여했어요'}</span></div>
+        <div class="figure"><span class="label">의존도 높은 학생</span><span class="value ${highDep ? 'down' : ''}">${highDep}<small>명</small></span>
+          <span class="desc">${highDep ? '한 번 더 살펴봐 주세요' : '지금은 없어요'}</span></div>
       </div>
 
-      <div class="grid-3 mt-16">
-        <section class="card"><div class="card-head"><div class="card-title">반 평균 점수 추이</div><span class="card-sub">날짜별 평균 · 100점 환산</span></div>
-          <div class="card-pad"><div class="chart-box"><canvas id="trendChart"></canvas></div></div></section>
-        <section class="card"><div class="card-head"><div class="card-title">AI 의존도 분포</div><span class="card-sub">최근 평가 기준</span></div>
-          <div class="card-pad"><div class="chart-box"><canvas id="depChart"></canvas></div></div></section>
-      </div>
+      <section class="section" aria-labelledby="t1">
+        <div class="section-head" style="margin-bottom:0"><span class="section-no">01</span><h2 class="title" id="t1">반 평균은 이렇게 움직였어요</h2></div>
+        <div class="tabs" role="tablist" aria-label="기간" id="period" style="margin-top:4px">
+          ${[['all', '전체'], ['90', '3개월'], ['30', '1개월'], ['14', '2주']].map(([v, l]) =>
+            `<button role="tab" type="button" data-v="${v}" aria-selected="${v === period}">${l}</button>`).join('')}
+        </div>
+        <div class="chart"><canvas id="trendChart" role="img" aria-label="날짜별 반 평균 점수"></canvas></div>
+      </section>
 
-      <section class="card mt-16"><div class="card-head"><div class="card-title">기준별 평균</div><span class="spacer"></span>
-        <div class="legend"><span><i style="background:#c9d3fb"></i>첫 평가</span><span><i style="background:#2f54eb"></i>최근 평가</span></div></div>
-        <div class="card-pad"><div class="chart-box sm"><canvas id="critChart"></canvas></div></div></section>
+      <section class="section" aria-labelledby="t2">
+        <div class="section-head"><span class="section-no">02</span><h2 class="title" id="t2">기준별로 보면</h2><span class="section-aside">첫 평가 → 최근 평가 평균</span></div>
+        <ul class="rows">${d.criteria.map((c) => `
+          <li class="score-row"><span class="k">${esc(c.title)}</span>
+            <span class="v"><small>${c.first ?? '–'} → </small>${c.latest ?? '–'}<small>점</small>
+            <span class="item-delta" style="display:inline-block;min-width:56px">${c.first != null && c.latest != null ? fmtDelta(c.latest - c.first) : ''}</span></span></li>`).join('')}
+        </ul>
+      </section>
 
-      <section class="card mt-16">
-        <div class="card-head"><div class="card-title">${d.grade}학년 ${d.class_no}반 학생</div><span class="card-sub">행을 누르면 학생별 기록을 볼 수 있습니다</span></div>
+      <section class="section" aria-labelledby="t3">
+        <div class="section-head"><span class="section-no">03</span><h2 class="title" id="t3">학생별 기록</h2>
+          <span class="section-aside"><a href="/api/teacher/export.csv?grade=${d.grade}&class=${d.class_no}">CSV로 받기</a></span></div>
+        <p class="caption" style="margin:-12px 0 8px">학생을 누르면 오른쪽에 자세한 기록이 열려요.</p>
         <div class="table-wrap"><table class="table" id="stuTable">
+          <caption class="sr-only">${d.grade}학년 ${d.class_no}반 학생별 평가 요약</caption>
           <thead><tr>
-            <th class="sortable" data-k="student_no">학번</th><th class="sortable" data-k="name">이름</th>
-            <th class="sortable" data-k="count">평가</th><th>추이</th>
-            <th class="sortable" data-k="first">첫 점수</th><th class="sortable" data-k="latest">최근 점수</th>
-            <th class="sortable" data-k="change">변화</th><th>AI 의존도</th><th>보완 영역</th><th class="sortable" data-k="last_at">최근 평가</th>
+            ${[['student_no', '학번'], ['name', '이름'], ['count', '평가', 'r'], [null, '추이'], ['latest', '최근 점수', 'r'], ['change', '변화', 'r'], [null, '의존도'], [null, '더 키울 부분'], ['last_at', '최근 평가']]
+              .map(([k, l, cls]) => `<th scope="col" class="${cls || ''}" ${k ? `aria-sort="${sortKey === k ? (sortDir > 0 ? 'ascending' : 'descending') : 'none'}"` : ''}>
+                ${k ? `<button type="button" data-k="${k}">${l}${sortKey === k ? (sortDir > 0 ? ' ↑' : ' ↓') : ''}</button>` : l}</th>`).join('')}
           </tr></thead><tbody></tbody></table></div>
       </section>`;
-    renderTable();
-    $$('#stuTable th.sortable').forEach((th) => th.onclick = () => {
-      sortDir = sortKey === th.dataset.k ? -sortDir : (['change', 'latest', 'count', 'last_at'].includes(th.dataset.k) ? -1 : 1);
-      sortKey = th.dataset.k; renderTable();
+
+    renderRows();
+    $$('#stuTable th button').forEach((b) => b.onclick = () => {
+      const k = b.dataset.k;
+      sortDir = sortKey === k ? -sortDir : (['change', 'latest', 'count', 'last_at'].includes(k) ? -1 : 1);
+      sortKey = k; render();
     });
-
-    const trendEmpty = !d.trend.length;
-    charts.push(new Chart($('#trendChart'), {
-      type: 'line',
-      data: { labels: d.trend.map((t) => t.day.slice(5).replace('-', '.')),
-        datasets: [{ data: d.trend.map((t) => t.avg), borderColor: '#2f54eb', backgroundColor: 'rgba(47,84,235,.08)', fill: true, tension: .3, pointRadius: 3.5, pointBackgroundColor: '#fff', pointBorderWidth: 2 }] },
-      options: { scales: { y: { min: 0, max: 100, ticks: { stepSize: 20 } }, x: { grid: { display: false } } },
-        plugins: { tooltip: { callbacks: { label: (it) => ` 평균 ${it.raw}점 (${d.trend[it.dataIndex].n}건)` } } } },
-    }));
-    if (trendEmpty) $('#trendChart').parentElement.innerHTML = '<div class="empty">아직 평가 기록이 없습니다</div>';
-
-    const dep = d.dependency;
-    charts.push(new Chart($('#depChart'), {
-      type: 'doughnut',
-      data: { labels: ['낮음', '적정', '높음'], datasets: [{ data: [dep['낮음'], dep['적정'], dep['높음']], backgroundColor: ['#12805c', '#2f54eb', '#c0352b'], borderWidth: 0 }] },
-      options: { cutout: '68%', plugins: { legend: { display: true, position: 'bottom', labels: { boxWidth: 10, boxHeight: 10, padding: 14 } } } },
-    }));
-
-    charts.push(new Chart($('#critChart'), {
-      type: 'bar',
-      data: { labels: d.criteria.map((c) => c.title),
-        datasets: [
-          { label: '첫 평가', data: d.criteria.map((c) => c.first), backgroundColor: '#c9d3fb', borderRadius: 4, maxBarThickness: 28 },
-          { label: '최근 평가', data: d.criteria.map((c) => c.latest), backgroundColor: '#2f54eb', borderRadius: 4, maxBarThickness: 28 }] },
-      options: { indexAxis: 'y', scales: { x: { min: 0, max: 100, ticks: { stepSize: 20, callback: (v) => v + '%' } }, y: { grid: { display: false } } } },
-    }));
+    $$('#period button').forEach((b) => b.onclick = () => {
+      period = b.dataset.v;
+      $$('#period button').forEach((x) => x.setAttribute('aria-selected', x === b));
+      drawTrend();
+    });
+    drawTrend();
   }
 
-  function renderTable() {
+  function drawTrend() {
+    trendChart?.destroy(); trendChart = null;
+    const cutoff = period === 'all' ? '' : new Date(Date.now() - Number(period) * 864e5).toISOString().slice(0, 10);
+    const pts = current.trend.filter((t) => t.day >= cutoff);
+    const box = $('#trendChart').parentElement;
+    $('.chart-empty', box)?.remove();
+    if (!pts.length) { box.insertAdjacentHTML('beforeend', '<div class="chart-empty">이 기간에는 평가가 없어요</div>'); }
+    trendChart = new Chart($('#trendChart'), {
+      type: 'line',
+      data: { labels: pts.map((t) => t.day.slice(5).replace('-', '.')),
+        datasets: [{ data: pts.map((t) => t.avg), borderColor: '#111', pointRadius: pts.length < 20 ? 3 : 0, pointBackgroundColor: '#111' }] },
+      options: lineOpts({ plugins: { tooltip: { callbacks: { label: (it) => ` 평균 ${it.raw}점 · ${pts[it.dataIndex].n}건` } } } }),
+    });
+  }
+
+  function renderRows() {
     const rows = [...current.students].sort((a, b) => {
       const x = a[sortKey], y = b[sortKey];
       if (x == null && y == null) return 0; if (x == null) return 1; if (y == null) return -1;
       return (x > y ? 1 : x < y ? -1 : 0) * sortDir;
     });
-    $$('#stuTable th.sortable').forEach((th) => th.textContent = th.textContent.replace(/ [↑↓]$/, '') + (th.dataset.k === sortKey ? (sortDir > 0 ? ' ↑' : ' ↓') : ''));
     $('#stuTable tbody').innerHTML = rows.map((s) => `
-      <tr class="clickable" data-id="${s.id}">
+      <tr class="${s.count ? '' : 'dim'}" data-id="${s.id}" tabindex="0" aria-label="${esc(s.name)} 상세 보기">
         <td class="num">${esc(s.student_no)}</td><td><b>${esc(s.name)}</b></td>
-        <td class="num">${s.count}회</td><td>${sparkline(s.trend)}</td>
-        <td class="num">${s.first ?? '<span class="muted">-</span>'}</td>
-        <td class="num"><b>${s.latest ?? '<span class="muted">-</span>'}</b></td>
-        <td class="num">${fmtDelta(s.change)}</td>
-        <td>${depBadge(s.dependency)}</td>
-        <td class="muted">${esc(s.weakest || '-')}</td>
-        <td class="num muted">${fmtDate(s.last_at)}</td>
+        <td class="r">${s.count}번</td><td>${sparkline(s.trend)}</td>
+        <td class="r"><b>${s.latest ?? '<span class="flat">–</span>'}</b></td>
+        <td class="r">${fmtDelta(s.change)}</td>
+        <td>${s.count ? depText(s.dependency) : '<span class="flat">평가 전</span>'}</td>
+        <td class="caption">${esc(s.weakest || '')}</td>
+        <td class="num caption">${s.last_at ? fmtDate(s.last_at) : ''}</td>
       </tr>`).join('');
-    $$('#stuTable tbody tr').forEach((tr) => tr.onclick = () => openStudent(Number(tr.dataset.id)));
+    $$('#stuTable tbody tr').forEach((tr) => {
+      tr.onclick = () => openStudent(Number(tr.dataset.id));
+      tr.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openStudent(Number(tr.dataset.id)); } };
+    });
   }
 
   async function openStudent(id) {
-    $$('#stuTable tbody tr').forEach((tr) => tr.classList.toggle('selected', Number(tr.dataset.id) === id));
+    lastFocus = document.activeElement;
+    $$('#stuTable tbody tr').forEach((tr) => tr.classList.toggle('is-open', Number(tr.dataset.id) === id));
     const { student, evaluations } = await API(`/api/teacher/students/${id}`);
-    history.replaceState(null, '', `/teacher?grade=${student.grade}&class=${student.class_no}&student=${id}`);
-    $('#detail').innerHTML = `
-      <div class="row mb-16"><div><div class="eyebrow">학생 상세</div>
-        <h2 style="font-size:22px">${esc(student.name)} <span class="muted" style="font-weight:500">· ${esc(student.student_no)}</span></h2></div>
-        <span class="spacer"></span><button class="btn btn-sm" id="closeDetail">닫기</button></div>
-      <div id="stuHistory"></div>`;
-    renderHistory($('#stuHistory'), evaluations);
-    $('#closeDetail').onclick = () => { $('#detail').innerHTML = ''; $$('#stuTable tbody tr').forEach((tr) => tr.classList.remove('selected')); };
-    $('#detail').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    $('#panelTitle').textContent = student.name;
+    $('#panelSub').textContent = `${student.grade}학년 ${student.class_no}반 ${student.number}번 · ${student.student_no}`;
+    panelChart?.destroy();
+    $('#panel').setAttribute('aria-hidden', 'false');
+    $('#panel').classList.add('open'); $('#scrim').classList.add('open');
+    document.body.style.overflow = 'hidden';
+    panelChart = renderHistory($('#panelBody'), evaluations, { compact: true });
+    $('#panelBody').scrollTop = 0;
+    $('#panelClose').focus();
   }
+  function closePanel() {
+    $('#panel').classList.remove('open'); $('#scrim').classList.remove('open');
+    $('#panel').setAttribute('aria-hidden', 'true');
+    document.body.style.overflow = '';
+    $$('#stuTable tbody tr').forEach((tr) => tr.classList.remove('is-open'));
+    lastFocus?.focus?.();
+  }
+  $('#panelClose').onclick = closePanel;
+  $('#scrim').onclick = closePanel;
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && $('#panel').classList.contains('open')) closePanel(); });
 
   $('#sno').onchange = async () => {
     const v = $('#sno').value.trim();
     if (!/^\d{5}$/.test(v)) return;
     const g = v[0], c = String(Number(v.slice(1, 3)));
-    if (!classes.some((x) => String(x.grade) === g && String(x.class_no) === c)) return alert('해당 학번의 학생이 없습니다.');
+    if (!classes.some((x) => String(x.grade) === g && String(x.class_no) === c)) return alert(`${v} 학생을 찾지 못했어요.`);
     if ($('#grade').value !== g || $('#cls').value !== c) { $('#grade').value = g; fillClasses(); $('#cls').value = c; await load(); }
     const st = current.students.find((s) => s.student_no === v);
-    st ? openStudent(st.id) : alert('해당 학번의 학생이 없습니다.');
+    st ? openStudent(st.id) : alert(`${v} 학생을 찾지 못했어요.`);
   };
 
   await load(qs.get('student'));

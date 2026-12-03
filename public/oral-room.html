@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>구술평가 · Proof of AI</title><link rel="stylesheet" href="/css/styles.css"></head>
+<body>
+<!-- 1) 준비: 카메라 확인 -->
+<main class="prep" id="prep">
+  <div class="sage-intro" id="prepIntro" style="margin-bottom:24px"><div>
+    <p class="kicker" id="prepTask"></p>
+    <h1 class="page-title">카메라를 켜고 시작해요</h1>
+  </div></div>
+  <p class="lede">얼굴이 화면 가운데에 오게 앉아 주세요. 답하는 동안 녹화하고, 시선은 이 컴퓨터 안에서만 분석해요.</p>
+  <div class="cam"><video id="prepVideo" autoplay muted playsinline></video></div>
+  <p class="hint" id="prepState">시작을 누르면 카메라와 마이크 권한을 물어요.</p>
+  <div class="alert" id="prepErr" role="alert"></div>
+</main>
+
+<!-- 2) 대화방 -->
+<main class="room hidden" id="room">
+  <section class="room-main" aria-label="현자AI와의 대화">
+    <div class="room-head">
+      <span id="headAvatar"></span>
+      <div class="t"><b>현자AI 선생님</b><span id="taskTitle"></span></div>
+      <button class="btn btn-outline btn-sm" id="endBtn" type="button">여기까지 할게요</button>
+    </div>
+    <div class="chat" id="chat" aria-live="polite"></div>
+    <div class="composer">
+      <label for="answer" class="sr-only">내 답</label>
+      <textarea class="textarea" id="answer" placeholder="내 말로 설명해 보세요. 마이크를 눌러 말해도 돼요." autocomplete="off" spellcheck="false"></textarea>
+      <div class="composer-row">
+        <div class="cam-mini"><video id="miniVideo" autoplay muted playsinline></video><span id="miniGaze">시선 확인 중</span></div>
+        <span class="grow" id="composerNote">복사·붙여넣기는 막혀 있어요.</span>
+        <button class="mic" id="mic" type="button" aria-label="말로 답하기" aria-pressed="false">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
+        <button class="btn" id="send" type="button">보내기</button>
+      </div>
+    </div>
+  </section>
+  <aside class="room-side" aria-label="녹화와 진행 상황">
+    <div class="cam"><video id="camVideo" autoplay muted playsinline></video><span class="rec">녹화 중</span></div>
+    <p class="gaze" id="gaze"><i></i><span>시선 확인 중</span></p>
+    <div class="side-stat"><span>질문</span><b class="num" id="qStat">0</b><span id="qGoal"></span></div>
+    <div class="side-stat"><span>막은 붙여넣기 시도</span><b class="num" id="pasteStat">0</b></div>
+    <p class="hint">녹화 영상과 시선 기록은 선생님만 볼 수 있어요. 결과에는 어느 질문에서 오래 생각했는지만 남아요.</p>
+  </aside>
+</main>
+
+<div class="toast" id="toast" role="status"></div>
+<div class="overlay" id="overlay" role="status" aria-live="polite"><div>
+  <div class="dots" aria-hidden="true"><i></i><i></i><i></i></div>
+  <p class="page-title" id="ovMsg">현자AI가 오늘 대화를 정리하고 있어요</p>
+  <p class="lede mt-8" id="ovSub">녹화 영상을 올리고 결과를 쓰는 중이에요. 창을 닫지 말아 주세요.</p>
+</div></div>
+
+<script src="/js/app.js"></script>
+<script type="module">
+const id = new URLSearchParams(location.search).get('id');
+await guard(['student'], 'socratest');
+let { session, task } = await API(`/api/oral/sessions/${id}`);
+if (session.status === 'done') location.replace(`/socratest/result?id=${id}`);
+
+$('#prepIntro').insertAdjacentHTML('afterbegin', sageAvatar(72));
+$('#headAvatar').innerHTML = sageAvatar(44);
+$('#prepTask').textContent = task.title;
+$('#taskTitle').textContent = `${task.title} · 질문 ${task.question_count}개 안팎`;
+$('#qGoal').textContent = `${task.question_count}개 안팎으로 물어요`;
+
+let camStream = null, screenStream = null, gaze = null;
+const recorders = [];
+
+// ── 녹화 ──
+function record(stream, kind) {
+  const type = ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm', 'video/mp4'].find((t) => window.MediaRecorder?.isTypeSupported?.(t));
+  if (!type) return;
+  const rec = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: kind === 'cam' ? 600_000 : 900_000 });
+  const chunks = [];
+  rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+  const stopped = new Promise((ok) => { rec.onstop = ok; });
+  rec.start(5000);
+  recorders.push({ kind, rec, chunks, stopped, type: type.split(';')[0] });
+}
+async function uploadRecordings() {
+  for (const r of recorders) {
+    if (r.rec.state !== 'inactive') r.rec.stop();
+    await r.stopped;
+    if (!r.chunks.length) continue;
+    const blob = new Blob(r.chunks, { type: r.type });
+    $('#ovSub').textContent = `${r.kind === 'cam' ? '카메라' : '화면'} 영상을 올리는 중이에요 (${(blob.size / 1e6).toFixed(1)}MB)`;
+    await fetch(`/api/oral/sessions/${id}/recording?kind=${r.kind}`, { method: 'POST', headers: { 'Content-Type': r.type }, body: blob }).catch(() => {});
+  }
+  [camStream, screenStream].forEach((s) => s?.getTracks().forEach((t) => t.stop()));
+  gaze?.stop();
+}
+
+// ── 시작 ──
+async function begin() {
+  $('#cta').disabled = true;
+  const err = $('#prepErr'); err.classList.remove('show');
+  try {
+    camStream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480, facingMode: 'user' }, audio: true });
+  } catch {
+    $('#cta').disabled = false;
+    return showAlert(err, '카메라와 마이크를 쓸 수 없어요. 주소창 왼쪽의 권한 설정에서 카메라·마이크를 허용한 뒤 다시 눌러 주세요.');
+  }
+  $('#prepVideo').srcObject = camStream;
+  if (task.require_screen) {
+    try { screenStream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false }); }
+    catch { $('#cta').disabled = false; camStream.getTracks().forEach((t) => t.stop());
+      return showAlert(err, '이 과제는 화면 녹화가 필요해요. 다시 눌러서 공유할 화면을 골라 주세요.'); }
+  }
+  $('#prepState').textContent = '시선 추적을 준비하고 있어요…';
+  record(camStream, 'cam');
+  if (screenStream) record(screenStream, 'screen');
+  for (const v of ['#camVideo', '#miniVideo']) $(v).srcObject = camStream;
+  try {
+    gaze = await (await import('/js/gaze.js')).createGazeTracker($('#camVideo'), { onState: showGaze });
+    gaze.start();
+  } catch (e) {
+    console.warn('gaze', e);
+    toast('이 기기에서는 시선 추적을 쓸 수 없어요. 녹화만 해요.');
+  }
+  $('#prepState').textContent = '현자AI가 보고서를 읽고 있어요…';
+  try {
+    const out = await API(`/api/oral/sessions/${id}/start`, { method: 'POST' });
+    session.messages = out.messages;
+  } catch (e) { $('#cta').disabled = false; return showAlert(err, e.message); }
+  $('.cta-bar')?.remove();
+  $('#prep').classList.add('hidden'); $('#room').classList.remove('hidden');
+  renderChat(); armQuestion();
+  $('#answer').focus();
+}
+ctaBar({ label: session.messages.length ? '카메라 켜고 이어서 하기' : '카메라 켜고 시작하기', onClick: begin });
+
+// ── 시선 표시 ──
+const GAZE_TEXT = { o: '화면을 보고 있어요', a: '시선이 화면 밖에 있어요', d: '아래를 보고 있어요', n: '얼굴이 보이지 않아요' };
+function showGaze(s) {
+  $('#gaze span').textContent = GAZE_TEXT[s]; $('#gaze').classList.toggle('away', s !== 'o');
+  $('#miniGaze').textContent = GAZE_TEXT[s];
+}
+
+// ── 대화 ──
+function renderChat(thinking = false) {
+  let q = 0;
+  $('#chat').innerHTML = session.messages.map((m) => {
+    if (m.role === 'sage') { q++; return `<div class="msg">${sageAvatar(36)}<div><p class="who-l">현자AI</p><div class="bubble"><span class="q-no">Q${q}</span>${esc(m.text)}</div></div></div>`; }
+    return `<div class="msg me"><div class="bubble">${esc(m.text)}</div></div>`;
+  }).join('') + (thinking ? `<div class="msg">${sageAvatar(36)}<div class="bubble"><span class="dots" aria-label="생각 중"><i></i><i></i><i></i></span></div></div>` : '');
+  $('#qStat').textContent = q;
+  $('#chat').scrollTop = $('#chat').scrollHeight;
+}
+
+// 답변 하나의 측정값
+let shownAt = 0, firstInputAt = 0, pasteTries = 0, copyTries = 0, blurs = 0, usedVoice = false, totalPaste = 0;
+function armQuestion() {
+  shownAt = performance.now(); firstInputAt = 0; pasteTries = 0; copyTries = 0; blurs = 0; usedVoice = false;
+  gaze?.begin();
+}
+const markInput = () => { if (!firstInputAt) firstInputAt = performance.now(); };
+
+// ── 복사·붙여넣기 막기 ──
+let toastTimer;
+function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 2200); }
+const ans = $('#answer');
+const blockPaste = (e) => { e.preventDefault(); pasteTries++; totalPaste++; $('#pasteStat').textContent = totalPaste; toast('붙여넣기는 쓸 수 없어요. 내 말로 적어 주세요.'); };
+const blockCopy = (e) => { e.preventDefault(); copyTries++; toast('이 방에서는 복사할 수 없어요.'); };
+ans.addEventListener('paste', blockPaste);
+ans.addEventListener('drop', blockPaste);
+ans.addEventListener('beforeinput', (e) => { if (e.inputType === 'insertFromPaste' || e.inputType === 'insertFromDrop' || e.inputType === 'insertReplacementText' && e.dataTransfer) blockPaste(e); });
+document.addEventListener('copy', blockCopy);
+document.addEventListener('cut', blockCopy);
+document.addEventListener('contextmenu', (e) => { if (e.target.closest('#room')) e.preventDefault(); });
+document.addEventListener('dragstart', (e) => { if (e.target.closest('#room')) e.preventDefault(); });
+document.addEventListener('keydown', (e) => {
+  if ((e.ctrlKey || e.metaKey) && ['v', 'c', 'x'].includes(e.key.toLowerCase())) { e.preventDefault(); e.key.toLowerCase() === 'v' ? blockPaste(e) : blockCopy(e); }
+  if (e.shiftKey && e.key === 'Insert') blockPaste(e);
+});
+ans.addEventListener('input', markInput);
+window.addEventListener('blur', () => { if (!$('#room').classList.contains('hidden')) blurs++; });
+document.addEventListener('visibilitychange', () => { if (document.hidden && !$('#room').classList.contains('hidden')) blurs++; });
+
+// ── 말로 답하기 ──
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let rec = null, listening = false, baseText = '';
+if (!SR) $('#mic').classList.add('hidden');
+$('#mic').addEventListener('click', () => {
+  if (listening) { rec.stop(); return; }
+  rec = new SR(); rec.lang = 'ko-KR'; rec.continuous = true; rec.interimResults = true;
+  baseText = ans.value ? ans.value.trimEnd() + ' ' : '';
+  rec.onresult = (e) => {
+    markInput(); usedVoice = true;
+    let txt = '';
+    for (const r of e.results) txt += r[0].transcript;
+    ans.value = baseText + txt;
+  };
+  rec.onend = () => { listening = false; $('#mic').classList.remove('on'); $('#mic').setAttribute('aria-pressed', 'false'); };
+  rec.onerror = () => toast('음성을 알아듣지 못했어요. 다시 눌러 말하거나 타자로 적어 주세요.');
+  rec.start(); listening = true; $('#mic').classList.add('on'); $('#mic').setAttribute('aria-pressed', 'true');
+});
+
+// ── 보내기 ──
+let busy = false;
+async function send() {
+  const text = ans.value.trim();
+  if (busy) return;
+  if (!text) return toast('답을 말하거나 적어 주세요.');
+  if (listening) rec.stop();
+  busy = true; $('#send').disabled = true;
+  const now = performance.now();
+  const meta = {
+    latency_ms: Math.round((firstInputAt || now) - shownAt), duration_ms: Math.round(now - (firstInputAt || now)),
+    mode: usedVoice ? 'voice' : 'text', paste_blocked: pasteTries, copy_blocked: copyTries, blur_count: blurs, gaze: gaze?.end(),
+  };
+  session.messages.push({ role: 'student', text, meta });
+  ans.value = ''; renderChat(true);
+  try {
+    const out = await API(`/api/oral/sessions/${id}/answer`, { method: 'POST', body: { text, meta } });
+    session.messages.push(out.message); renderChat();
+    if (out.done) return wrapUp(false);
+    armQuestion();
+  } catch (e) {
+    session.messages.pop(); ans.value = text; renderChat(); toast(e.message); gaze?.begin();
+  } finally { busy = false; $('#send').disabled = false; }
+}
+$('#send').addEventListener('click', send);
+ans.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } });
+
+async function wrapUp(early) {
+  $('#overlay').classList.add('show');
+  try {
+    if (early) await API(`/api/oral/sessions/${id}/finish`, { method: 'POST' });
+    await uploadRecordings();
+    location.href = `/socratest/result?id=${id}`;
+  } catch (e) { $('#overlay').classList.remove('show'); toast(e.message); }
+}
+$('#endBtn').addEventListener('click', () => {
+  if (!session.messages.some((m) => m.role === 'student')) return toast('질문에 한 번 이상 답해야 끝낼 수 있어요.');
+  if (confirm('지금까지 나눈 대화로 결과를 정리할까요?')) wrapUp(true);
+});
+</script>
+</body></html>

@@ -1,121 +1,108 @@
 <!doctype html>
 <html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>평가하기 · Proof of AI</title><link rel="stylesheet" href="/css/styles.css"></head>
+<title>평가 받기 · Proof of AI</title><link rel="stylesheet" href="/css/styles.css"></head>
 <body>
-<main class="page page-narrow">
-  <div class="page-head">
-    <div class="eyebrow">Proof of AI</div>
-    <h1 class="page-title">AI를 얼마나 잘 활용했는지 평가합니다</h1>
-    <p class="page-desc">베껴 쓰기가 아니라, 질문하고 검증하고 자신의 것으로 만든 과정을 루브릭으로 봅니다.</p>
-  </div>
+<main class="page">
+  <header class="head">
+    <p class="kicker" id="kicker"></p>
+    <h1 class="page-title">AI와 나눈 대화를 같이 읽어 볼게요</h1>
+    <p class="lede">답을 얼마나 잘 받았는지보다, <mark>어떻게 묻고 확인했는지</mark>를 봐요.</p>
+  </header>
 
   <form id="form" novalidate>
-    <section class="card step">
-      <div class="step-label">Step 01<span>평가 기준</span></div>
-      <h2 class="step-title">루브릭 선택</h2>
-      <p class="step-desc">평가에 사용할 기준을 고르세요.</p>
-      <div class="rubric-options" id="rubrics"></div>
+    <section class="section" aria-labelledby="s1">
+      <div class="section-head"><span class="section-no">01</span><h2 class="title" id="s1">어떤 기준으로 볼까요?</h2></div>
+      <div class="choices two" id="rubrics" role="radiogroup" aria-label="루브릭"></div>
+      <ol class="crit-list" id="critList" aria-label="선택한 루브릭의 평가 기준"></ol>
     </section>
 
-    <section class="card step">
-      <div class="step-label">Step 02<span>대화 기록</span></div>
-      <h2 class="step-title">AI 채팅 내용 붙여넣기</h2>
-      <p class="step-desc">ChatGPT · Claude · Gemini 등에서 나눈 전체 대화를 붙여넣으세요. 전체를 넣을수록 평가가 정확합니다.</p>
-      <div class="field">
-        <label for="title">과제명 (선택)</label>
-        <input class="input" id="title" maxlength="100" placeholder="예) 환경 프로젝트 주제 탐색">
+    <section class="section" aria-labelledby="s2">
+      <div class="section-head"><span class="section-no">02</span><h2 class="title" id="s2">대화를 붙여 넣어 주세요</h2></div>
+      <div class="field"><label for="title">무엇을 하려고 대화했나요? <span class="hint">선택</span></label>
+        <input class="input" id="title" maxlength="100" placeholder="환경 프로젝트 주제 정하기"></div>
+      <div class="field" style="margin-bottom:0">
+        <label for="transcript">대화 전체</label>
+        <textarea class="textarea tall" id="transcript" placeholder="ChatGPT, Claude, Gemini 어디서 나눈 대화든 좋아요. 처음부터 끝까지 그대로 붙여 넣어 주세요.&#10;&#10;나: …&#10;AI: …"></textarea>
+        <div class="row" style="justify-content:space-between;gap:8px">
+          <span class="hint">내 말 앞에 <b>나:</b>, AI 답 앞에 <b>AI:</b>를 붙이면 더 정확해요.</span>
+          <span class="hint num" id="charCount">0자</span>
+        </div>
+        <p class="hint"><label for="file" style="color:var(--ink);text-decoration:underline;text-underline-offset:3px;cursor:pointer">파일에서 불러오기</label> (.txt, .md)
+          <input type="file" id="file" accept=".txt,.md,text/plain,text/markdown" class="sr-only"> <span id="fileName"></span></p>
       </div>
-      <textarea class="textarea lg" id="transcript" placeholder="여기에 대화 전체를 붙여넣으세요.&#10;&#10;나: …&#10;AI: …"></textarea>
-      <div class="transcript-foot">
-        <label class="btn btn-sm" for="file">파일 업로드 (.txt, .md)</label>
-        <input type="file" id="file" accept=".txt,.md,text/plain,text/markdown" class="hidden">
-        <span id="fileName"></span>
-        <span class="spacer"></span>
-        <span class="num" id="charCount">0자</span>
-      </div>
-      <p class="hint mt-8">팁: 내 발화 앞에 <b>나:</b>, AI 답변 앞에 <b>AI:</b>를 붙이면 더 정확하게 구분됩니다.</p>
     </section>
 
-    <section class="card step">
-      <div class="step-label">Step 03<span>자기평가</span></div>
-      <h2 class="step-title">스스로 돌아보기</h2>
-      <p class="step-desc">각 문항에 1(전혀 아니다)~5(매우 그렇다)로 답하세요. 응답은 평가에 참고 자료로 반영됩니다.</p>
+    <section class="section" aria-labelledby="s3">
+      <div class="section-head"><span class="section-no">03</span><h2 class="title" id="s3">스스로 돌아봐요</h2>
+        <span class="section-aside">1 전혀 아니다 · 5 매우 그렇다</span></div>
       <div id="likerts"></div>
-      <div class="field mt-24">
-        <label for="note">추가로 남기고 싶은 말 (선택)</label>
-        <textarea class="textarea" id="note" maxlength="2000" placeholder="예) 환경 프로젝트 주제를 정하려고 대화했고, AI 답을 그대로 쓰지 않고 직접 검색해 비교했습니다."></textarea>
-      </div>
+      <div class="field mt-24"><label for="note">선생님께 남기고 싶은 말 <span class="hint">선택</span></label>
+        <textarea class="textarea" id="note" maxlength="2000" placeholder="AI 답을 그대로 쓰지 않고, 직접 검색해서 비교해 봤어요."></textarea></div>
     </section>
-
-    <div class="alert alert-error" id="err"></div>
-    <button class="btn btn-primary btn-lg btn-block" type="submit" id="submitBtn">평가 시작</button>
+    <div class="alert" id="err" role="alert"></div>
   </form>
 </main>
 
-<div class="overlay" id="overlay"><div class="overlay-box">
-  <div class="spinner"></div>
-  <h3>대화를 분석하고 있습니다</h3>
-  <p class="muted small mt-8">대화 길이에 따라 30초~1분 정도 걸릴 수 있어요.</p>
-  <div class="overlay-steps" id="ovSteps">
-    <div>학생 발화와 AI 답변 구분</div><div>루브릭 기준별 근거 찾기</div><div>점수 산정과 피드백 작성</div>
-  </div>
+<div class="overlay" id="overlay" role="status" aria-live="polite"><div>
+  <div class="dots" aria-hidden="true"><i></i><i></i><i></i></div>
+  <p class="page-title" id="ovMsg">대화를 읽고 있어요</p>
+  <p class="lede mt-8">길이에 따라 30초에서 1분쯤 걸려요.</p>
 </div></div>
 
 <script src="/js/app.js"></script>
 <script>
 (async () => {
-  await guard(['student'], 'evaluate');
+  const user = await guard(['student'], 'evaluate');
+  $('#kicker').textContent = `${user.name} · ${user.student_no}`;
   const { rubrics, selfQuestions } = await API('/api/rubrics');
 
   $('#rubrics').innerHTML = rubrics.map((r, i) => `
-    <label class="rubric-option ${i === 0 ? 'selected' : ''}">
+    <label class="choice">
       <input type="radio" name="rubric" value="${r.id}" ${i === 0 ? 'checked' : ''}>
-      <div class="rubric-option-head"><span class="radio-dot"></span><span class="rubric-name">${esc(r.name)}</span>
-        <span class="rubric-meta">${esc(r.description)}</span></div>
-      <ol class="criteria-list">${r.criteria.map((c, j) => `
-        <li><span class="crit-no">${j + 1}</span><span class="crit-title">${esc(c.title)} <em>· 만점 ${c.max}점</em></span>
-        <span class="crit-desc">${esc(c.desc)}</span></li>`).join('')}</ol>
+      <div class="choice-top"><span class="choice-dot"></span><span class="choice-name">${esc(r.name)}</span></div>
+      <p class="choice-desc">${esc(r.description)}</p>
     </label>`).join('');
-  $$('input[name=rubric]').forEach((inp) => inp.onchange = () =>
-    $$('.rubric-option').forEach((o) => o.classList.toggle('selected', o.contains(inp) && inp.checked)));
+  const showCriteria = () => {
+    const r = rubrics.find((x) => x.id === $('input[name=rubric]:checked').value);
+    $('#critList').innerHTML = r.criteria.map((c) => `<li><b>${esc(c.title)}</b><span class="pts">${c.max}점</span><p>${esc(c.desc)}</p></li>`).join('');
+  };
+  $$('input[name=rubric]').forEach((i) => i.onchange = showCriteria);
+  showCriteria();
 
   $('#likerts').innerHTML = selfQuestions.map((q, i) => `
-    <div class="likert">
-      <div class="likert-q"><b>${i + 1}</b>${esc(q.text)}</div>
-      <div class="likert-scale" role="radiogroup">
-        ${[1, 2, 3, 4, 5].map((v) => `<label><input type="radio" name="q${i}" value="${v}"><span>${v}</span></label>`).join('')}
-      </div>
-      <div class="likert-ends"><span>전혀 아니다</span><span>매우 그렇다</span></div>
-    </div>`).join('');
+    <fieldset class="likert">
+      <legend><span>${String(i + 1).padStart(2, '0')}</span>${esc(q.text)}</legend>
+      <div class="scale">${[1, 2, 3, 4, 5].map((v) => `<label><input type="radio" name="q${i}" value="${v}" aria-label="${v}점"><span>${v}</span></label>`).join('')}</div>
+      <div class="scale-ends" aria-hidden="true"><span>전혀 아니다</span><span>매우 그렇다</span></div>
+    </fieldset>`).join('');
 
   const count = () => $('#charCount').textContent = `${$('#transcript').value.length.toLocaleString()}자`;
   $('#transcript').oninput = count;
   $('#file').onchange = async (e) => {
     const f = e.target.files[0]; if (!f) return;
-    if (f.size > 1_000_000) return showErr('파일이 너무 큽니다. (최대 1MB)');
-    $('#transcript').value = await f.text(); $('#fileName').textContent = f.name; count();
+    if (f.size > 1_000_000) return showAlert($('#err'), '파일이 너무 커요. 1MB 이하로 올려 주세요.');
+    $('#transcript').value = await f.text(); $('#fileName').textContent = `· ${f.name}`; count();
   };
 
-  const showErr = (m) => { $('#err').textContent = m; $('#err').classList.add('show'); };
-  $('#form').onsubmit = async (e) => {
-    e.preventDefault();
+  const submit = async () => {
     $('#err').classList.remove('show');
     const self = selfQuestions.map((_, i) => Number($(`input[name=q${i}]:checked`)?.value || 0));
-    if ($('#transcript').value.trim().length < 50) return showErr('대화 기록을 붙여넣어 주세요. (50자 이상)');
-    if (self.some((v) => !v)) return showErr('자기평가 문항에 모두 응답해 주세요.');
-
-    $('#overlay').classList.add('show'); $('#submitBtn').disabled = true;
-    const steps = $$('#ovSteps div'); let k = 0; steps[0].classList.add('on');
-    const timer = setInterval(() => { if (k < steps.length - 1) { steps[k].classList.remove('on'); steps[++k].classList.add('on'); } }, 6000);
+    if ($('#transcript').value.trim().length < 50) return showAlert($('#err'), '대화를 붙여 넣어 주세요. 50자 이상이어야 읽을 수 있어요.');
+    const miss = self.findIndex((v) => !v);
+    if (miss >= 0) return showAlert($('#err'), `스스로 돌아보기 ${miss + 1}번에 답해 주세요.`);
+    $('#overlay').classList.add('show');
+    const msgs = ['대화를 읽고 있어요', '근거가 되는 말을 찾고 있어요', '피드백을 쓰고 있어요'];
+    let k = 0; const t = setInterval(() => { if (k < msgs.length - 1) $('#ovMsg').textContent = msgs[++k]; }, 7000);
     try {
       const { id } = await API('/api/evaluations', { method: 'POST', body: {
         rubric_id: $('input[name=rubric]:checked').value, title: $('#title').value,
         transcript: $('#transcript').value, self_assessment: self, note: $('#note').value } });
       location.href = `/result?id=${id}`;
-    } catch (err) {
-      showErr(err.message); $('#overlay').classList.remove('show'); $('#submitBtn').disabled = false;
-    } finally { clearInterval(timer); }
+    } catch (e) { $('#overlay').classList.remove('show'); showAlert($('#err'), e.message); }
+    finally { clearInterval(t); }
   };
+  $('#form').onsubmit = (e) => { e.preventDefault(); submit(); };
+  ctaBar({ label: '평가 받기', onClick: submit });
 })();
 </script>
 </body></html>

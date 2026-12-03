@@ -1,17 +1,22 @@
+require('./env');
 const path = require('node:path');
 const express = require('express');
 const db = require('./db');
 const { RUBRICS, SELF_QUESTIONS, getRubric } = require('./rubrics');
 const { evaluate } = require('./evaluator');
 const auth = require('./auth');
+const roster = require('./roster');
+const oral = require('./oral');
 
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
 const TEACHER_CODE = process.env.TEACHER_CODE || 'PROOF-TEACHER';
+// 교사가 명단으로 등록하는 학교라면 ALLOW_STUDENT_SIGNUP=false 로 학생 자가 가입을 막을 수 있어요.
+const ALLOW_STUDENT_SIGNUP = process.env.ALLOW_STUDENT_SIGNUP !== 'false';
 const PUBLIC = path.join(__dirname, '..', 'public');
 
 app.disable('x-powered-by');
-app.use(express.json({ limit: '2mb' }));
+app.use(express.json({ limit: '25mb' }));
 app.use(auth.loadUser);
 
 const parseRow = (r) => r && {
@@ -30,6 +35,7 @@ app.post('/api/auth/signup', (req, res) => {
 
   let loginId, grade = null, classNo = null, number = null, studentNo = null;
   if (role === 'student') {
+    if (!ALLOW_STUDENT_SIGNUP) return bad(res, '학생 계정은 선생님이 만들어 드려요. 선생님께 학번과 비밀번호를 받아 주세요.', 403);
     studentNo = String(req.body.student_no || '').trim();
     if (!/^[1-6]\d{4}$/.test(studentNo)) return bad(res, '학번은 5자리 숫자입니다. (예: 30215 → 3학년 2반 15번)');
     grade = Number(studentNo[0]); classNo = Number(studentNo.slice(1, 3)); number = Number(studentNo.slice(3));
@@ -54,11 +60,21 @@ app.post('/api/auth/login', (req, res) => {
   const u = db.prepare('SELECT * FROM users WHERE login_id = ?').get(String(login_id || '').trim());
   if (!u || !auth.verifyPassword(String(password || ''), u.password_hash)) return bad(res, '학번(아이디) 또는 비밀번호가 올바르지 않습니다.', 401);
   auth.createSession(res, u.id);
-  res.json({ ok: true, role: u.role });
+  res.json({ ok: true, role: u.role, must_change_pw: Boolean(u.must_change_pw) });
+});
+
+app.post('/api/me/password', auth.requireRole('student', 'teacher'), (req, res) => {
+  const { current, next } = req.body || {};
+  const u = db.prepare('SELECT password_hash FROM users WHERE id = ?').get(req.user.id);
+  if (!auth.verifyPassword(String(current || ''), u.password_hash)) return bad(res, '지금 비밀번호가 맞지 않아요.');
+  if (String(next || '').length < 6) return bad(res, '새 비밀번호는 6자 이상으로 정해 주세요.');
+  if (next === current) return bad(res, '지금 비밀번호와 다른 비밀번호로 정해 주세요.');
+  db.prepare('UPDATE users SET password_hash = ?, must_change_pw = 0 WHERE id = ?').run(auth.hashPassword(next), req.user.id);
+  res.json({ ok: true });
 });
 
 app.post('/api/auth/logout', (req, res) => { auth.destroySession(req, res); res.json({ ok: true }); });
-app.get('/api/me', (req, res) => res.json({ user: req.user }));
+app.get('/api/me', (req, res) => res.json({ user: req.user, allowStudentSignup: ALLOW_STUDENT_SIGNUP }));
 
 // ───────────── 루브릭 ─────────────
 app.get('/api/rubrics', (_req, res) => res.json({ rubrics: RUBRICS, selfQuestions: SELF_QUESTIONS }));
@@ -211,9 +227,110 @@ app.get('/api/teacher/export.csv', auth.requireRole('teacher'), (req, res) => {
   res.send('﻿' + lines.join('\n'));
 });
 
+
+// ───────────── 학생 명단 관리 (교사) ─────────────
+app.get('/api/teacher/roster/template.xlsx', auth.requireRole('teacher'), async (_req, res) => {
+  const buf = await roster.templateWorkbook();
+  res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent('학생명단_양식.xlsx')}`);
+  res.send(Buffer.from(buf));
+});
+
+app.get('/api/teacher/roster', auth.requireRole('teacher'), (req, res) => {
+  const grade = Number(req.query.grade), classNo = Number(req.query.class);
+  res.json({ students: db.prepare(
+    `SELECT u.id, u.student_no, u.name, u.number, u.must_change_pw, u.created_at,
+            (SELECT COUNT(*) FROM evaluations e WHERE e.user_id = u.id) AS evaluations
+     FROM users u WHERE u.role='student' AND u.grade=? AND u.class_no=? ORDER BY u.number`
+  ).all(grade, classNo) });
+});
+
+async function readUpload(body) {
+  const { file, filename } = body || {};
+  if (!file || !filename) throw Object.assign(new Error('파일을 골라 주세요.'), { status: 400 });
+  const buf = Buffer.from(String(file), 'base64');
+  if (buf.length > 5_000_000) throw Object.assign(new Error('파일이 너무 커요. (최대 5MB)'), { status: 400 });
+  return roster.parseRoster(buf, filename);
+}
+const existingByNo = () => new Map(db.prepare(`SELECT id, student_no, name FROM users WHERE role='student'`).all().map((u) => [u.student_no, u]));
+const teacherIds = () => new Set(db.prepare(`SELECT login_id FROM users WHERE role='teacher'`).all().map((u) => u.login_id));
+
+// 1단계: 올린 파일을 미리 보여주기 (아직 저장하지 않음)
+app.post('/api/teacher/roster/preview', auth.requireRole('teacher'), async (req, res) => {
+  try {
+    const { rows, hasPasswordColumn } = await readUpload(req.body);
+    const existing = existingByNo(), teachers = teacherIds();
+    res.json({ hasPasswordColumn, rows: rows.map((r) => {
+      if (!r.error && teachers.has(r.student_no)) r.error = '교사 아이디와 겹쳐요';
+      const ex = existing.get(r.student_no);
+      return { ...r, password: r.password ? '•'.repeat(r.password.length) : '', status: r.error ? 'error' : ex ? 'exists' : 'new', existing_name: ex?.name ?? null };
+    }) });
+  } catch (e) { bad(res, e.message, e.status || 400); }
+});
+
+function assignPassword(mode, common, given) {
+  if (given) return given;
+  if (mode === 'common') return common;
+  return roster.randomPassword();
+}
+function checkMode(mode, common) {
+  if (!['random', 'common'].includes(mode)) return '비밀번호 정하는 방식을 골라 주세요.';
+  if (mode === 'common' && String(common || '').length < 4) return '공통 비밀번호는 4자 이상이어야 해요.';
+  return null;
+}
+
+// 2단계: 실제로 등록하기
+app.post('/api/teacher/roster/import', auth.requireRole('teacher'), async (req, res) => {
+  const { mode, common_password, update_existing } = req.body || {};
+  const modeErr = checkMode(mode, common_password);
+  if (modeErr) return bad(res, modeErr);
+  try {
+    const { rows } = await readUpload(req.body);
+    const existing = existingByNo(), teachers = teacherIds();
+    const insert = db.prepare(`INSERT INTO users (role, login_id, name, password_hash, student_no, grade, class_no, number, must_change_pw)
+      VALUES ('student',?,?,?,?,?,?,?,1)`);
+    const rename = db.prepare('UPDATE users SET name = ? WHERE id = ?');
+    const results = db.transaction(() => rows.map((r) => {
+      if (r.error || teachers.has(r.student_no)) return { student_no: r.student_no, name: r.name, status: 'error', reason: r.error || '교사 아이디와 겹쳐요' };
+      const ex = existing.get(r.student_no);
+      if (ex) {
+        if (update_existing && ex.name !== r.name) { rename.run(r.name, ex.id); return { student_no: r.student_no, name: r.name, status: 'updated' }; }
+        return { student_no: r.student_no, name: ex.name, status: 'skipped' };
+      }
+      const pw = assignPassword(mode, common_password, r.password);
+      insert.run(r.student_no, r.name, auth.hashPassword(pw), r.student_no,
+        Number(r.student_no[0]), Number(r.student_no.slice(1, 3)), Number(r.student_no.slice(3)));
+      return { student_no: r.student_no, name: r.name, status: 'created', password: pw };
+    }));
+    res.json({ results });
+  } catch (e) { console.error(e); bad(res, e.message, e.status || 500); }
+});
+
+// 비밀번호 일괄 초기화
+app.post('/api/teacher/roster/reset', auth.requireRole('teacher'), (req, res) => {
+  const { ids, mode, common_password } = req.body || {};
+  const modeErr = checkMode(mode, common_password);
+  if (modeErr) return bad(res, modeErr);
+  if (!Array.isArray(ids) || !ids.length) return bad(res, '학생을 한 명 이상 골라 주세요.');
+  const find = db.prepare(`SELECT id, student_no, name FROM users WHERE id = ? AND role = 'student'`);
+  const update = db.prepare('UPDATE users SET password_hash = ?, must_change_pw = 1 WHERE id = ?');
+  const logout = db.prepare('DELETE FROM sessions WHERE user_id = ?');
+  const results = db.transaction(() => ids.map(Number).map((id) => find.get(id)).filter(Boolean).map((s) => {
+    const pw = assignPassword(mode, common_password);
+    update.run(auth.hashPassword(pw), s.id);
+    logout.run(s.id);
+    return { student_no: s.student_no, name: s.name, password: pw };
+  }));
+  res.json({ results });
+});
+
 // ───────────── 페이지 ─────────────
+oral.mount(app);
+
 const pages = { '/': 'index.html', '/login': 'login.html', '/signup': 'signup.html', '/evaluate': 'evaluate.html',
-  '/me': 'me.html', '/result': 'result.html', '/teacher': 'teacher.html' };
+  '/me': 'me.html', '/result': 'result.html', '/teacher': 'teacher.html', '/students': 'students.html', '/password': 'password.html',
+  '/socratest': 'socratest.html', '/socratest/history': 'oral-history.html', '/socratest/room': 'oral-room.html', '/socratest/result': 'oral-result.html',
+  '/socratest/tasks': 'oral-tasks.html', '/socratest/results': 'oral-results.html' };
 for (const [route, file] of Object.entries(pages)) app.get(route, (_req, res) => res.sendFile(path.join(PUBLIC, file)));
 app.use(express.static(PUBLIC, { extensions: ['html'] }));
 // 외부 CDN 없이 동작하도록 폰트·차트 라이브러리를 직접 제공 (학교망 차단 대비)
@@ -222,10 +339,17 @@ app.get('/vendor/chart.umd.js', (_req, res) => res.sendFile(path.join(__dirname,
 app.use('/api', (_req, res) => bad(res, 'Not found', 404));
 
 if (require.main === module) {
-  app.listen(PORT, () => {
-    console.log(`Proof of AI → http://localhost:${PORT}`);
-    if (!process.env.ANTHROPIC_API_KEY && !process.env.ANTHROPIC_AUTH_TOKEN) console.log('  ⚠ ANTHROPIC_API_KEY 없음: 규칙 기반 평가로 동작합니다.');
-    if (!process.env.TEACHER_CODE) console.log('  ⚠ TEACHER_CODE 미설정: 기본 교사 인증 코드(PROOF-TEACHER) 사용 중');
-  });
+  db.init().then(() => {
+    const server = app.listen(PORT, () => {
+      console.log(`\n  Proof of AI 가 켜졌어요 → http://localhost:${PORT}\n`);
+      if (!process.env.ANTHROPIC_API_KEY && !process.env.ANTHROPIC_AUTH_TOKEN) console.log('  · ANTHROPIC_API_KEY 없음: 규칙 기반 평가로 동작해요.');
+      if (!process.env.TEACHER_CODE) console.log('  · TEACHER_CODE 미설정: 기본 교사 인증 코드(PROOF-TEACHER)를 쓰고 있어요.');
+    });
+    server.on('error', (e) => {
+      if (e.code === 'EADDRINUSE') console.error(`\n  ${PORT}번 포트를 이미 다른 프로그램이 쓰고 있어요. .env 에서 PORT=3001 처럼 바꿔 보세요.\n`);
+      else console.error(e);
+      process.exit(1);
+    });
+  }).catch((e) => { console.error('DB를 여는 중 오류:', e); process.exit(1); });
 }
 module.exports = app;
