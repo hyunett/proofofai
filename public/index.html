@@ -39,8 +39,6 @@
   @media (max-width: 640px) { .m-br { display: inline; } }
   .hero-note { max-width: 260px; font-size: 13px; line-height: 1.6; color: var(--ink-2); }
   .hero-note b { display: block; color: var(--ink); }
-  .wake { margin-top: 16px; border: 0; background: var(--ink); color: var(--white); border-radius: var(--r-lg); padding: 12px 22px; font-weight: 700; font-size: 14px; cursor: pointer; }
-  .wake:hover { background: #2a2a2a; }
   @media (max-width: 700px) {
     .figure-wrap { position: relative; inset: auto; align-items: flex-end; overflow: hidden; margin-bottom: 20px; }
     .figure-wrap svg { height: 58vh; max-width: none; margin: 0 0 0 -14vw; }
@@ -137,7 +135,6 @@
   <div class="hero-bottom">
     <div>
       <h1>사고의 주도권을 잡는 연습<br><span>AI 시대의 사고기록</span></h1>
-      <button class="wake" id="wake" type="button">뇌 깨우기</button>
     </div>
     <p class="hero-note"><b>인지적 부재를 막는 AI 활용 리포트</b></p>
   </div>
@@ -238,7 +235,6 @@
 
   brain.addEventListener('click', wakeUp);
   brain.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); wakeUp(); } });
-  $('#wake').addEventListener('click', wakeUp);
   $('#replay').addEventListener('click', () => { try { sessionStorage.removeItem('poai-awake'); } catch {} location.reload(); });
 
   // 이번 방문에서 이미 깨웠다면 바로 기능 화면을 보여줘요.
