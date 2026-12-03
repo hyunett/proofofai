@@ -140,29 +140,7 @@ const lineOpts = (extra = {}) => ({
   ...extra,
 });
 
-// 현자AI 캐릭터: 20대 정보 선생님. 중단발·앞머리 없음·안경 없음, 검은 트위드 재킷과 가는 금목걸이.
-// 사진 대신 그린 일러스트라 언제든 /img/sage.png 같은 이미지로 바꿀 수 있어요.
+// 현자AI 캐릭터: 키보드 키캡이 담긴 시리얼 그릇 사진 (public/img/sage.webp). 바꾸려면 이 파일만 교체하세요.
 function sageAvatar(size = 48, { label = '현자AI' } = {}) {
-  return `<svg class="sage-avatar" width="${size}" height="${size}" viewBox="0 0 120 120" role="img" aria-label="${label}">
-  <defs><clipPath id="sgc${size}"><circle cx="60" cy="60" r="60"/></clipPath>
-    <pattern id="tweed${size}" width="4" height="4" patternUnits="userSpaceOnUse"><rect width="4" height="4" fill="#18171a"/><circle cx="1" cy="1" r=".55" fill="#4a4650"/><circle cx="3" cy="3" r=".45" fill="#2e2c33"/></pattern></defs>
-  <g clip-path="url(#sgc${size})">
-    <rect width="120" height="120" fill="#e3dcef"/>
-    <path d="M60 17C39 17 29 32 30 51C31 66 27 80 29 96L91 96C93 80 89 66 90 51C91 32 81 17 60 17Z" fill="#211b18"/>
-    <path d="M52 70h16v20c-4 4-12 4-16 0z" fill="#ecc8b1"/>
-    <path d="M18 122C20 102 34 93 49 90.5C53 97 67 97 71 90.5C86 93 100 102 102 122Z" fill="url(#tweed${size})"/>
-    <path d="M49 90.5C53 97 67 97 71 90.5" fill="none" stroke="#4d4852" stroke-width="1.6" stroke-dasharray="1.4 1.2"/>
-    <path d="M51.5 87C55 94.5 65 94.5 68.5 87" fill="none" stroke="#c9a24a" stroke-width=".8"/><circle cx="60" cy="93.2" r="1.1" fill="#d9b45c"/>
-    <circle cx="60" cy="105" r="1.9" fill="#c9a24a"/><circle cx="60" cy="115" r="1.9" fill="#c9a24a"/>
-    <ellipse cx="60" cy="52" rx="17" ry="21" fill="#f4dccb"/>
-    <path d="M55 21C42 23 35 35 37 53C38 63 40 71 43 78L46.5 78C44.5 67 44 56 46 46C48 36 53 28 58 23Z" fill="#211b18"/>
-    <path d="M55 21C70 19 83 30 83 49C83 61 80 71 77 78L73.5 78C75.5 67 76 56 74 46C72 36 65 27 56 23Z" fill="#211b18"/>
-    <path d="M49.5 45.5Q53 43.6 56.5 45" fill="none" stroke="#3a2a22" stroke-width="1.3" stroke-linecap="round"/>
-    <path d="M63.5 45Q67 43.6 70.5 45.5" fill="none" stroke="#3a2a22" stroke-width="1.3" stroke-linecap="round"/>
-    <ellipse cx="53" cy="51.5" rx="1.7" ry="2.1" fill="#2a1f1a"/><ellipse cx="67" cy="51.5" rx="1.7" ry="2.1" fill="#2a1f1a"/>
-    <circle cx="53.6" cy="50.8" r=".5" fill="#fff"/><circle cx="67.6" cy="50.8" r=".5" fill="#fff"/>
-    <path d="M60 53.5C59.2 57 59 59 61.2 59.4" fill="none" stroke="#d2a68d" stroke-width="1" stroke-linecap="round"/>
-    <ellipse cx="48.5" cy="59" rx="3.2" ry="1.7" fill="#f0b4a3" opacity=".45"/><ellipse cx="71.5" cy="59" rx="3.2" ry="1.7" fill="#f0b4a3" opacity=".45"/>
-    <path d="M55 64.2C58 67.4 62 67.4 65 64.2" fill="#c76f68" stroke="#b5605a" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/>
-  </g></svg>`;
+  return `<img class="sage-avatar" src="/img/sage.webp" width="${size}" height="${size}" alt="${label}" draggable="false">`;
 }
