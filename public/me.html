@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>내 기록 · Proof of AI</title><link rel="stylesheet" href="/css/styles.css"></head>
+<body>
+<main class="page">
+  <div class="page-head row" style="align-items:flex-end">
+    <div><div class="eyebrow">내 기록</div><h1 class="page-title">나의 AI 활용 성장 기록</h1>
+      <p class="page-desc">평가할 때마다 점수가 기록됩니다. 나의 기록은 본인과 선생님만 볼 수 있습니다.</p></div>
+    <span class="spacer"></span><a class="btn btn-primary" href="/evaluate">새 평가하기</a>
+  </div>
+  <div id="history"><div class="empty">불러오는 중…</div></div>
+</main>
+<script src="/vendor/chart.umd.js"></script>
+<script src="/js/app.js"></script>
+<script src="/js/history.js"></script>
+<script>
+(async () => {
+  await guard(['student'], 'me');
+  const { evaluations } = await API('/api/my/evaluations');
+  renderHistory($('#history'), evaluations);
+})();
+</script>
+</body></html>
