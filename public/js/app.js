@@ -144,3 +144,12 @@ const lineOpts = (extra = {}) => ({
 function sageAvatar(size = 48, { label = '현자AI' } = {}) {
   return `<img class="sage-avatar" src="/img/sage.webp" width="${size}" height="${size}" alt="${label}" draggable="false">`;
 }
+
+// 모든 페이지 하단 표기
+document.addEventListener('DOMContentLoaded', () => {
+  if (document.querySelector('.site-foot')) return;
+  const f = document.createElement('footer');
+  f.className = 'site-foot';
+  f.textContent = '© 교사 김지현';
+  document.body.append(f);
+});

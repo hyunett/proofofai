@@ -55,6 +55,7 @@
   /* ───── 깨어난 뒤: 본 기능 ───── */
   .awake { display: none; }
   body.is-awake .hero { display: none; }
+  body:not(.is-awake) .site-foot { position: absolute; top: calc(100svh - 28px); left: 24px; padding: 0; text-align: left; z-index: 3; pointer-events: none; }
   body.is-awake .awake { display: block; }
   .reveal { opacity: 0; transform: translateY(14px); }
   body.is-awake .reveal { animation: rise .6s cubic-bezier(.2, .7, .2, 1) forwards; animation-delay: calc(var(--i, 0) * 90ms + 120ms); }
