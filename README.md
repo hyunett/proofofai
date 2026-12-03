@@ -45,6 +45,23 @@ Claude 평가를 쓰려면 `.env.example`을 `.env`로 복사하고 `ANTHROPIC_A
 
 > 카메라·마이크는 `localhost` 또는 HTTPS 주소에서만 켜져요. 교실에서 다른 컴퓨터로 접속하게 하려면 HTTPS 뒤에서 실행하세요.
 
+## 배포
+
+### 무료: 학교 컴퓨터 + Cloudflare Tunnel (추천)
+데이터(학생 기록·녹화 영상)가 학교 컴퓨터 안에만 남고, HTTPS 주소가 생겨 카메라도 켜져요.
+1. 학교 컴퓨터에서 `share-windows.bat`를 더블클릭 (처음엔 cloudflared를 설치하고 끝나요. 다시 실행)
+2. 창에 나온 `https://○○○.trycloudflare.com` 주소를 학생에게 알려 줘요.
+3. 수업 동안 두 창을 켜 두세요. 다시 켜면 주소가 바뀌어요.
+   고정 주소가 필요하면 Cloudflare 무료 계정 + 도메인으로 이름 있는 터널을 만들어요.
+4. `.env`의 `TEACHER_CODE`를 꼭 바꾸고, 학생 가입을 막으려면 `ALLOW_STUDENT_SIGNUP=false`를 넣어요.
+
+### 유료: Render (월 약 $7 + 디스크)
+저장소의 `render.yaml`로 바로 만들 수 있어요. Render → New → Blueprint → 이 저장소 선택 → `ANTHROPIC_API_KEY` 입력.
+교사 가입 코드(`TEACHER_CODE`)는 자동으로 만들어지고 대시보드 Environment에서 볼 수 있어요. main에 푸시하면 자동으로 다시 배포돼요.
+Railway·Fly.io는 `Dockerfile`을 쓰고 `/data`에 볼륨을 붙여 주세요.
+
+> 무료 호스팅(Render 무료 등)은 재시작할 때 파일이 지워져서 학생 기록이 사라져요. 이 앱에는 맞지 않아요.
+
 ## 환경 변수
 | 이름 | 기본값 | 설명 |
 |---|---|---|

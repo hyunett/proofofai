@@ -9,8 +9,13 @@ const roster = require('./roster');
 const oral = require('./oral');
 
 const app = express();
+app.set('trust proxy', 1); // 배포 시 HTTPS 프록시 뒤에서 동작
 const PORT = Number(process.env.PORT) || 3000;
 const TEACHER_CODE = process.env.TEACHER_CODE || 'PROOF-TEACHER';
+if (process.env.NODE_ENV === 'production' && !process.env.TEACHER_CODE) {
+  console.error('배포 환경에서는 TEACHER_CODE 환경 변수를 꼭 정해 주세요. (기본값이면 누구나 교사로 가입할 수 있어요)');
+  process.exit(1);
+}
 // 교사가 명단으로 등록하는 학교라면 ALLOW_STUDENT_SIGNUP=false 로 학생 자가 가입을 막을 수 있어요.
 const ALLOW_STUDENT_SIGNUP = process.env.ALLOW_STUDENT_SIGNUP !== 'false';
 const PUBLIC = path.join(__dirname, '..', 'public');
@@ -74,6 +79,7 @@ app.post('/api/me/password', auth.requireRole('student', 'teacher'), (req, res) 
 });
 
 app.post('/api/auth/logout', (req, res) => { auth.destroySession(req, res); res.json({ ok: true }); });
+app.get('/api/health', (_req, res) => res.json({ ok: true }));
 app.get('/api/me', (req, res) => res.json({ user: req.user, allowStudentSignup: ALLOW_STUDENT_SIGNUP }));
 
 // ───────────── 루브릭 ─────────────
