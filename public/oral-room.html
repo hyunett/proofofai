@@ -8,7 +8,8 @@
     <p class="kicker" id="prepTask"></p>
     <h1 class="page-title">카메라를 켜고 시작해요</h1>
   </div></div>
-  <p class="lede">얼굴이 화면 가운데에 오게 앉아 주세요. 답하는 동안 녹화하고, 시선은 이 컴퓨터 안에서만 분석해요.</p>
+  <p class="lede">얼굴이 화면 가운데에 오게 앉아 주세요. 답하는 동안 녹화하고, 시선은 이 컴퓨터 안에서만 분석해요.
+    카메라가 없으면 '카메라 없이 시작'을 눌러도 돼요.</p>
   <div class="cam"><video id="prepVideo" autoplay muted playsinline></video></div>
   <p class="hint" id="prepState">시작을 누르면 카메라와 마이크 권한을 물어요.</p>
   <div class="alert" id="prepErr" role="alert"></div>
@@ -92,31 +93,34 @@ async function uploadRecordings() {
 }
 
 // ── 시작 ──
-async function begin() {
+// 카메라가 없거나 권한을 거부해도 구술평가는 진행해요. (선생님 결과 화면에는 '녹화 없음'으로 남아요)
+async function begin(withCamera = true) {
   $('#cta').disabled = true;
   const err = $('#prepErr'); err.classList.remove('show');
-  try {
-    camStream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480, facingMode: 'user' }, audio: true });
-  } catch {
-    $('#cta').disabled = false;
-    return showAlert(err, '카메라와 마이크를 쓸 수 없어요. 주소창 왼쪽의 권한 설정에서 카메라·마이크를 허용한 뒤 다시 눌러 주세요.');
+  if (withCamera) {
+    try { camStream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480, facingMode: 'user' }, audio: true }); }
+    catch { try { camStream = await navigator.mediaDevices.getUserMedia({ video: true }); } catch { camStream = null; } }
   }
-  $('#prepVideo').srcObject = camStream;
-  if (task.require_screen) {
-    try { screenStream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false }); }
-    catch { $('#cta').disabled = false; camStream.getTracks().forEach((t) => t.stop());
-      return showAlert(err, '이 과제는 화면 녹화가 필요해요. 다시 눌러서 공유할 화면을 골라 주세요.'); }
-  }
-  $('#prepState').textContent = '시선 추적을 준비하고 있어요…';
-  record(camStream, 'cam');
-  if (screenStream) record(screenStream, 'screen');
-  for (const v of ['#camVideo', '#miniVideo']) $(v).srcObject = camStream;
-  try {
-    gaze = await (await import('/js/gaze.js')).createGazeTracker($('#camVideo'), { onState: showGaze });
-    gaze.start();
-  } catch (e) {
-    console.warn('gaze', e);
-    toast('이 기기에서는 시선 추적을 쓸 수 없어요. 녹화만 해요.');
+  if (camStream) {
+    $('#prepVideo').srcObject = camStream;
+    if (task.require_screen) {
+      try { screenStream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false }); } catch { screenStream = null; }
+    }
+    $('#prepState').textContent = '시선 추적을 준비하고 있어요…';
+    record(camStream, 'cam');
+    if (screenStream) record(screenStream, 'screen');
+    for (const v of ['#camVideo', '#miniVideo']) $(v).srcObject = camStream;
+    try {
+      gaze = await (await import('/js/gaze.js')).createGazeTracker($('#camVideo'), { onState: showGaze });
+      gaze.start();
+    } catch (e) {
+      console.warn('gaze', e);
+      toast('이 기기에서는 시선 추적을 쓸 수 없어요. 녹화만 해요.');
+    }
+  } else {
+    $$('.room-side .cam, .cam-mini video').forEach((el) => el.classList.add('hidden'));
+    $('#gaze span').textContent = '카메라 없이 진행 중';
+    $('#miniGaze').textContent = '카메라 없이 진행 중';
   }
   $('#prepState').textContent = '현자AI가 보고서를 읽고 있어요…';
   try {
@@ -126,9 +130,12 @@ async function begin() {
   $('.cta-bar')?.remove();
   $('#prep').classList.add('hidden'); $('#room').classList.remove('hidden');
   renderChat(); armQuestion();
+  if (!camStream) toast('카메라 없이 진행해요.');
   $('#answer').focus();
 }
-ctaBar({ label: session.messages.length ? '카메라 켜고 이어서 하기' : '카메라 켜고 시작하기', onClick: begin });
+ctaBar({ label: session.messages.length ? '카메라 켜고 이어서 하기' : '카메라 켜고 시작하기', onClick: () => begin(true),
+  note: '<button class="linkbtn" id="noCam" type="button">카메라 없이 시작</button>' });
+$('#noCam').addEventListener('click', () => begin(false));
 
 // ── 시선 표시 ──
 const GAZE_TEXT = { o: '화면을 보고 있어요', a: '시선이 화면 밖에 있어요', d: '아래를 보고 있어요', n: '얼굴이 보이지 않아요' };
