@@ -55,6 +55,13 @@ Claude 평가를 쓰려면 `.env.example`을 `.env`로 복사하고 `ANTHROPIC_A
    고정 주소가 필요하면 Cloudflare 무료 계정 + 도메인으로 이름 있는 터널을 만들어요.
 4. `.env`의 `TEACHER_CODE`를 꼭 바꾸고, 학생 가입을 막으려면 `ALLOW_STUDENT_SIGNUP=false`를 넣어요.
 
+### 고정 주소: Cloudflare 이름 있는 터널 (도메인 비용만)
+1. Cloudflare 계정을 만들고 도메인을 연결해요 (Cloudflare에서 사거나, 가진 도메인의 네임서버를 Cloudflare로 변경).
+2. Cloudflare 대시보드 → Zero Trust → Networks → Tunnels → Create a tunnel → Cloudflared → 이름 `proofofai`
+3. Windows 설치 명령(토큰 포함)을 **관리자 명령 프롬프트**에 붙여 넣어요. 컴퓨터가 켜지면 터널이 자동으로 연결돼요.
+4. Public hostname: 서브도메인 `proofofai`(원하는 이름), 도메인 선택, Service `HTTP` · `localhost:3000`
+5. 이후에는 `start-windows.bat`로 서버만 켜면 `https://proofofai.내도메인` 으로 접속돼요.
+
 ### 유료: Render (월 약 $7 + 디스크)
 저장소의 `render.yaml`로 바로 만들 수 있어요. Render → New → Blueprint → 이 저장소 선택 → `ANTHROPIC_API_KEY` 입력.
 교사 가입 코드(`TEACHER_CODE`)는 자동으로 만들어지고 대시보드 Environment에서 볼 수 있어요. main에 푸시하면 자동으로 다시 배포돼요.
